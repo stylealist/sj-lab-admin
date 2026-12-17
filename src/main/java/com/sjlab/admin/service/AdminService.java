@@ -1,0 +1,609 @@
+package com.sjlab.admin.service;
+
+import com.sjlab.admin.auth.AdminAccessGuard;
+import com.sjlab.admin.mapper.AdminMapper;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+
+/**
+ * 관리자 페이지 집계 서비스 (읽기 전용).
+ *
+ * <p>DB 접속 정보가 없거나 일부 스키마·표에 권한이 없어도 502 로 무너지지 않고,
+ * 읽을 수 있는 항목만 모아 보여 주고 나머지는 상태 표식으로 알린다.
+ */
+@Service
+public class AdminService {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminService.class);
+    private static final long BATCH_CACHE_TTL_MS = 60_000L;
+    private static final DateTimeFormatter KST_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Seoul"));
+
+    private static final List<MapTableSpec> MAP_TABLES = List.of(
+            new MapTableSpec("cctv_info", "map.cctv_info", "도로 CCTV", "ITS API"),
+            new MapTableSpec("bus_stop_info", "map.bus_stop_info", "버스정류장", "국토부 공공데이터"),
+            new MapTableSpec("convenience_store", "map.convenience_store", "편의점", "생활안전지도"),
+            new MapTableSpec("hospital", "map.hospital", "병원", "국립중앙의료원"),
+            new MapTableSpec("pharmacy", "map.pharmacy", "약국", "국립중앙의료원"),
+            new MapTableSpec("government_office", "map.government_office", "관공서", "생활안전지도"),
+            new MapTableSpec("school", "map.school", "초·중·고 학교", "공공데이터 표준"),
+            new MapTableSpec("park", "map.park", "도시공원", "공공데이터 표준"),
+            new MapTableSpec("library", "map.library", "도서관", "공공데이터 표준"),
+            new MapTableSpec("market", "map.market", "전통시장", "공공데이터 표준"),
+            new MapTableSpec("daycare", "map.daycare", "어린이집", "공공데이터 표준")
+    );
+
+    private final ObjectProvider<AdminMapper> mapperProvider;
+    private final ServiceStatusService serviceStatusService;
+    private final AdminAccessGuard adminAccessGuard;
+
+    private volatile Map<String, Object> cachedBatches;
+    private volatile long cachedBatchesAt;
+
+    public AdminService(
+            ObjectProvider<AdminMapper> mapperProvider,
+            ServiceStatusService serviceStatusService,
+            AdminAccessGuard adminAccessGuard) {
+        this.mapperProvider = mapperProvider;
+        this.serviceStatusService = serviceStatusService;
+        this.adminAccessGuard = adminAccessGuard;
+    }
+
+    /** 서비스 가동 및 DB·권한 설정 여부(비인증 공개 헬스용). */
+    public Map<String, Object> getStatus() {
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        boolean dbConfigured = mapper != null;
+        boolean dbReady = false;
+        String dbReason = null;
+
+        if (!dbConfigured) {
+            dbReason = "NOT_CONFIGURED";
+        } else {
+            try {
+                Integer ping = mapper.selectPing();
+                dbReady = ping != null && ping == 1;
+                if (!dbReady) {
+                    dbReason = "CONNECT_FAILED";
+                }
+            } catch (Exception e) {
+                log.warn("관리자 DB 연결 확인 실패: {}", e.getClass().getSimpleName());
+                dbReason = "CONNECT_FAILED";
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", true);
+        result.put("db_configured", dbConfigured);
+        result.put("db_ready", dbReady);
+        if (dbReason != null) {
+            result.put("db_reason", dbReason);
+        }
+        result.put("admin_list_configured", adminAccessGuard.isConfigured());
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        return result;
+    }
+
+    /** 종합 대시보드 상단 요약(서비스 + 회원 + OpenAPI + 배치 핵심 지표). */
+    public Map<String, Object> getOverview(boolean refresh) {
+        Map<String, Object> services = serviceStatusService.getServiceStatuses(refresh);
+        Map<String, Object> members = getMembersSummary();
+        Map<String, Object> openapi = getOpenApiUsage(14);
+        Map<String, Object> batches = getBatchStatuses(refresh);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("services", services.get("summary"));
+        result.put("members", members.get("summary"));
+        result.put("members_ready", members.get("ready"));
+        result.put("openapi", openapi.get("summary"));
+        result.put("openapi_ready", openapi.get("ready"));
+        result.put("batches", batches.get("summary"));
+        result.put("batches_ready", batches.get("ready"));
+        return result;
+    }
+
+    public Map<String, Object> getServiceStatuses(boolean refresh) {
+        return serviceStatusService.getServiceStatuses(refresh);
+    }
+
+    /** 회원 현황 조회 (member 스키마). */
+    public Map<String, Object> getMembersSummary() {
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        if (mapper == null) {
+            return notConfiguredSection("DB 접속 정보(ADMIN_DB_URL)가 설정되지 않았습니다.");
+        }
+
+        boolean favReady = isAccessible(mapper, "member.estate_favorite");
+        boolean recentReady = isAccessible(mapper, "member.estate_recent");
+        boolean noteReady = isAccessible(mapper, "member.estate_note");
+        boolean reviewReady = isAccessible(mapper, "member.estate_review");
+        boolean planReady = isAccessible(mapper, "member.estate_visit_plan");
+        boolean kakaoReady = isAccessible(mapper, "member.estate_kakao");
+
+        Map<String, Boolean> tables = new LinkedHashMap<>();
+        tables.put("estate_favorite", favReady);
+        tables.put("estate_recent", recentReady);
+        tables.put("estate_note", noteReady);
+        tables.put("estate_review", reviewReady);
+        tables.put("estate_visit_plan", planReady);
+        tables.put("estate_kakao", kakaoReady);
+
+        boolean anyReady = favReady || recentReady || noteReady || reviewReady || planReady || kakaoReady;
+        if (!anyReady) {
+            Map<String, Object> empty = notConfiguredSection("member 스키마의 표가 없거나 조회 권한이 없습니다.");
+            empty.put("tables", tables);
+            return empty;
+        }
+
+        Map<String, UserActivity> userMap = new LinkedHashMap<>();
+        long favoriteTotal = 0;
+        long recentTotal = 0;
+        long noteTotal = 0;
+        long reviewTotal = 0;
+        long planTotal = 0;
+        long kakaoLinkedTotal = 0;
+
+        if (favReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectFavoriteByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.favoriteCount = cnt;
+                user.touch(str(row.get("last_at")));
+                favoriteTotal += cnt;
+            }
+        }
+        if (recentReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectRecentByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.recentCount = cnt;
+                user.touch(str(row.get("last_at")));
+                recentTotal += cnt;
+            }
+        }
+        if (noteReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectNoteByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.noteCount = cnt;
+                user.touch(str(row.get("last_at")));
+                noteTotal += cnt;
+            }
+        }
+        if (reviewReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectReviewByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.reviewCount = cnt;
+                user.touch(str(row.get("last_at")));
+                reviewTotal += cnt;
+            }
+        }
+        if (planReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectPlanByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.planCount = cnt;
+                user.touch(str(row.get("last_at")));
+                planTotal += cnt;
+            }
+        }
+        if (kakaoReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectKakaoByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                boolean enabled = Boolean.TRUE.equals(row.get("enabled"));
+                user.kakaoLinked = true;
+                user.kakaoEnabled = enabled;
+                user.touch(str(row.get("linked_at")));
+                user.touch(str(row.get("last_sent_at")));
+                if (enabled) {
+                    kakaoLinkedTotal++;
+                }
+            }
+        }
+
+        List<Map<String, Object>> users = userMap.values().stream()
+                .sorted(Comparator.comparing((UserActivity u) -> u.lastActivityAt == null ? "" : u.lastActivityAt)
+                        .reversed()
+                        .thenComparing(u -> u.username))
+                .limit(100)
+                .map(UserActivity::toMap)
+                .toList();
+
+        List<Map<String, Object>> recentActivities = new ArrayList<>();
+        if (favReady) {
+            recentActivities.addAll(safeList(() -> mapper.selectRecentFavorites(10)));
+        }
+        if (reviewReady) {
+            recentActivities.addAll(safeList(() -> mapper.selectRecentReviews(10)));
+        }
+        if (planReady) {
+            recentActivities.addAll(safeList(() -> mapper.selectRecentPlans(10)));
+        }
+        recentActivities.sort(Comparator.comparing(
+                (Map<String, Object> m) -> str(m.get("happened_at"))).reversed());
+        if (recentActivities.size() > 20) {
+            recentActivities = new ArrayList<>(recentActivities.subList(0, 20));
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("active_users", userMap.size());
+        summary.put("favorite_count", favoriteTotal);
+        summary.put("recent_count", recentTotal);
+        summary.put("note_count", noteTotal);
+        summary.put("review_count", reviewTotal);
+        summary.put("plan_count", planTotal);
+        summary.put("kakao_linked_count", kakaoLinkedTotal);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", true);
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("summary", summary);
+        result.put("tables", tables);
+        result.put("users", users);
+        result.put("recent_activities", recentActivities);
+        return result;
+    }
+
+    /** OpenAPI 키·사용량 현황 (api 스키마). */
+    public Map<String, Object> getOpenApiUsage(int rawDays) {
+        int days = Math.max(1, Math.min(90, rawDays));
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        if (mapper == null) {
+            return notConfiguredSection("DB 접속 정보(ADMIN_DB_URL)가 설정되지 않았습니다.");
+        }
+
+        boolean keyReady = isAccessible(mapper, "api.openapi_api_key");
+        boolean usageReady = isAccessible(mapper, "api.openapi_api_usage");
+
+        if (!keyReady && !usageReady) {
+            return notConfiguredSection("api 스키마의 OpenAPI 표가 없거나 조회 권한이 없습니다.");
+        }
+
+        Map<String, Object> keySummary =
+                keyReady ? safeMap(() -> mapper.selectOpenApiKeySummary()) : Map.of();
+        Map<String, Object> usageSummary =
+                usageReady ? safeMap(() -> mapper.selectOpenApiUsageSummary(days)) : Map.of();
+
+        long periodCalls = num(usageSummary.get("period_calls"));
+        long errorCalls = num(usageSummary.get("error_calls"));
+        double errorRate = periodCalls > 0 ? Math.round((errorCalls * 1000.0) / periodCalls) / 10.0 : 0.0;
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("days", days);
+        summary.put("total_keys", num(keySummary.get("total_keys")));
+        summary.put("active_keys", num(keySummary.get("active_keys")));
+        summary.put("revoked_keys", num(keySummary.get("revoked_keys")));
+        summary.put("owner_count", num(keySummary.get("owner_count")));
+        summary.put("today_calls", num(usageSummary.get("today_calls")));
+        summary.put("period_calls", periodCalls);
+        summary.put("error_calls", errorCalls);
+        summary.put("error_rate", errorRate);
+        summary.put("avg_elapsed_ms", num(usageSummary.get("avg_elapsed_ms")));
+
+        List<Map<String, Object>> daily =
+                usageReady ? safeList(() -> mapper.selectOpenApiDailyUsage(days)) : List.of();
+        List<Map<String, Object>> byApi =
+                usageReady ? safeList(() -> mapper.selectOpenApiByApi(days)) : List.of();
+        List<Map<String, Object>> keys =
+                (keyReady && usageReady) ? safeList(() -> mapper.selectOpenApiKeys(days)) : List.of();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", true);
+        result.put("key_ready", keyReady);
+        result.put("usage_ready", usageReady);
+        result.put("days", days);
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("summary", summary);
+        result.put("daily", daily);
+        result.put("by_api", byApi);
+        result.put("keys", keys);
+        return result;
+    }
+
+    /** 배치 수집 표별 적재 현황 (estate / map / qfield). 60초 캐시. */
+    public Map<String, Object> getBatchStatuses(boolean refresh) {
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        if (mapper == null) {
+            return notConfiguredSection("DB 접속 정보(ADMIN_DB_URL)가 설정되지 않았습니다.");
+        }
+        long now = System.currentTimeMillis();
+        if (!refresh && cachedBatches != null && (now - cachedBatchesAt) < BATCH_CACHE_TTL_MS) {
+            return cachedBatches;
+        }
+        Map<String, Object> fresh = collectBatchStatuses(mapper);
+        cachedBatches = fresh;
+        cachedBatchesAt = System.currentTimeMillis();
+        return fresh;
+    }
+
+    private Map<String, Object> collectBatchStatuses(AdminMapper mapper) {
+        List<Map<String, Object>> items = new ArrayList<>();
+
+        // 1) 부동산 실거래 (추정 건수 + 최신 월 적재 시각 — 전수 스캔 방지)
+        items.add(buildEstateTradeBatch(mapper, "apt_trade", "estate.apt_trade", "아파트 매매 실거래"));
+        items.add(buildEstateTradeBatch(mapper, "apt_rent", "estate.apt_rent", "아파트 전월세 실거래"));
+        items.add(buildComplexBatch(mapper));
+
+        // 2) 지도 · 주변시설 공공데이터 배치 (map 스키마)
+        for (MapTableSpec spec : MAP_TABLES) {
+            items.add(buildMapBatch(mapper, spec));
+        }
+
+        // 3) 현장조사 통합 뷰 (qfield 스키마 — 권한이 있을 때만 표시)
+        items.add(buildQfieldBatch(mapper));
+
+        long totalRows = 0;
+        int okCount = 0;
+        int emptyCount = 0;
+        int unavailableCount = 0;
+
+        for (Map<String, Object> item : items) {
+            String state = str(item.get("status"));
+            if ("OK".equals(state)) {
+                okCount++;
+                totalRows += num(item.get("row_count"));
+            } else if ("EMPTY".equals(state)) {
+                emptyCount++;
+            } else {
+                unavailableCount++;
+            }
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total_tables", items.size());
+        summary.put("ok_tables", okCount);
+        summary.put("empty_tables", emptyCount);
+        summary.put("unavailable_tables", unavailableCount);
+        summary.put("total_rows", totalRows);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", true);
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("summary", summary);
+        result.put("items", items);
+        return result;
+    }
+
+    private Map<String, Object> buildEstateTradeBatch(
+            AdminMapper mapper, String kind, String tableName, String label) {
+        Map<String, Object> item = baseBatchRow("부동산", tableName, label, "국토부 실거래 API", true);
+        if (!isAccessible(mapper, tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "표 없음 또는 조회 권한 없음");
+            return item;
+        }
+        try {
+            Long est = mapper.selectTableRowEstimate(tableName);
+            long rows = est == null ? 0L : est;
+            Map<String, Object> bound = mapper.selectEstateLatestBound(kind);
+            String latestPeriod = null;
+            String lastUpdated = null;
+            if (bound != null && bound.get("deal_year") != null && bound.get("deal_month") != null) {
+                int y = ((Number) bound.get("deal_year")).intValue();
+                int m = ((Number) bound.get("deal_month")).intValue();
+                latestPeriod = String.format("%04d-%02d", y, m);
+                lastUpdated = mapper.selectEstateLatestLoad(kind, y, m);
+            }
+            item.put("row_count", rows);
+            item.put("last_updated_at", lastUpdated);
+            item.put("status", rows > 0 ? "OK" : "EMPTY");
+            item.put("note", latestPeriod != null ? "최신 거래월 " + latestPeriod + " (추정 건수)" : "데이터 없음");
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    private Map<String, Object> buildComplexBatch(AdminMapper mapper) {
+        String tableName = "estate.apt_complex";
+        Map<String, Object> item = baseBatchRow("부동산", tableName, "아파트 단지 · 좌표", "단지 동기화 + 지오코딩", false);
+        if (!isAccessible(mapper, tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "표 없음 또는 조회 권한 없음");
+            return item;
+        }
+        try {
+            Map<String, Object> stats = mapper.selectComplexBatchStats();
+            long total = num(stats.get("total_rows"));
+            long geocoded = num(stats.get("geocoded_rows"));
+            double ratio = total > 0 ? Math.round((geocoded * 1000.0) / total) / 10.0 : 0.0;
+            item.put("row_count", total);
+            item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
+            item.put("status", total > 0 ? "OK" : "EMPTY");
+            item.put("note", String.format("좌표 보유 %,d건 (%.1f%%)", geocoded, ratio));
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    private Map<String, Object> buildMapBatch(AdminMapper mapper, MapTableSpec spec) {
+        Map<String, Object> item = baseBatchRow("지도 · 주변시설", spec.tableName, spec.label, spec.source, false);
+        if (!isAccessible(mapper, spec.tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "표 없음 또는 조회 권한 없음");
+            return item;
+        }
+        try {
+            Map<String, Object> stats = mapper.selectMapTableBatchStats(spec.kind);
+            long rows = num(stats.get("row_count"));
+            item.put("row_count", rows);
+            item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
+            item.put("status", rows > 0 ? "OK" : "EMPTY");
+            item.put("note", rows > 0 ? "정상 적재" : "자료 0건 (수집 대기)");
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", spec.tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    private Map<String, Object> buildQfieldBatch(AdminMapper mapper) {
+        String tableName = "qfield.facility_total_view";
+        Map<String, Object> item = baseBatchRow("현장 시설물", tableName, "현장조사 통합 뷰", "sj-qfieldsync (30초)", false);
+        if (!isAccessible(mapper, tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "현재 DB 계정에 qfield 조회 권한 없음");
+            return item;
+        }
+        try {
+            Long cnt = mapper.selectQfieldFacilityCount();
+            long rows = cnt == null ? 0L : cnt;
+            item.put("row_count", rows);
+            item.put("last_updated_at", null);
+            item.put("status", rows > 0 ? "OK" : "EMPTY");
+            item.put("note", rows > 0 ? "동기화 정상" : "자료 0건");
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    private Map<String, Object> baseBatchRow(
+            String domain, String tableName, String label, String source, boolean estimated) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("domain", domain);
+        row.put("table_name", tableName);
+        row.put("label", label);
+        row.put("source", source);
+        row.put("estimated", estimated);
+        row.put("row_count", 0L);
+        row.put("last_updated_at", null);
+        row.put("status", "UNAVAILABLE");
+        row.put("note", "");
+        return row;
+    }
+
+    private boolean isAccessible(AdminMapper mapper, String tableName) {
+        try {
+            return Boolean.TRUE.equals(mapper.selectTableAccessible(tableName));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Map<String, Object> notConfiguredSection(String message) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", false);
+        result.put("reason", "NOT_CONFIGURED");
+        result.put("message", message);
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("summary", Map.of());
+        return result;
+    }
+
+    private List<Map<String, Object>> safeList(java.util.function.Supplier<List<Map<String, Object>>> supplier) {
+        try {
+            List<Map<String, Object>> list = supplier.get();
+            return list == null ? List.of() : list;
+        } catch (Exception e) {
+            log.warn("목록 조회 건너뜀: {}", e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private Map<String, Object> safeMap(java.util.function.Supplier<Map<String, Object>> supplier) {
+        try {
+            Map<String, Object> map = supplier.get();
+            return map == null ? Map.of() : map;
+        } catch (Exception e) {
+            log.warn("요약 조회 건너뜀: {}", e.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
+    private UserActivity getOrCreateUser(Map<String, UserActivity> map, String username) {
+        String key = username.isEmpty() ? "(알 수 없음)" : username;
+        return map.computeIfAbsent(key, UserActivity::new);
+    }
+
+    private static long num(Object value) {
+        if (value instanceof Number n) {
+            return n.longValue();
+        }
+        return 0L;
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String strOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String s = value.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static final class MapTableSpec {
+        private final String kind;
+        private final String tableName;
+        private final String label;
+        private final String source;
+
+        private MapTableSpec(String kind, String tableName, String label, String source) {
+            this.kind = kind;
+            this.tableName = tableName;
+            this.label = label;
+            this.source = source;
+        }
+    }
+
+    private static final class UserActivity {
+        private final String username;
+        private long favoriteCount;
+        private long recentCount;
+        private long noteCount;
+        private long reviewCount;
+        private long planCount;
+        private boolean kakaoLinked;
+        private boolean kakaoEnabled;
+        private String lastActivityAt;
+
+        private UserActivity(String username) {
+            this.username = username;
+        }
+
+        private void touch(String timestamp) {
+            if (timestamp == null || timestamp.isEmpty()) {
+                return;
+            }
+            if (lastActivityAt == null || timestamp.compareTo(lastActivityAt) > 0) {
+                lastActivityAt = timestamp;
+            }
+        }
+
+        private Map<String, Object> toMap() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("username", username);
+            map.put("favorite_count", favoriteCount);
+            map.put("review_count", reviewCount);
+            map.put("plan_count", planCount);
+            map.put("note_count", noteCount);
+            map.put("recent_count", recentCount);
+            map.put("kakao_linked", kakaoLinked);
+            map.put("kakao_enabled", kakaoEnabled);
+            map.put("last_activity_at", lastActivityAt);
+            return map;
+        }
+    }
+}

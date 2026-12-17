@@ -1,0 +1,50 @@
+server:
+  # 다른 백엔드와 같게 포트는 0(임의) — 게이트웨이가 Eureka 에서 찾아 부른다.
+  # 직접 확인하고 싶으면 --server.port=8130 으로 띄운다(local-stack.ps1 이 그렇게 띄운다).
+  port: ${SERVER_PORT:0}
+  servlet:
+    context-path: /admin
+  forward-headers-strategy: framework
+  compression:
+    enabled: true
+    mime-types: application/json,text/plain
+    min-response-size: 2KB
+
+spring:
+  application:
+    name: sj-lab-admin
+
+admin:
+  datasource:
+    # 저장소가 public 이라 접속 정보는 환경변수로만 받는다.
+    # 값이 없으면 DB 기반 조회만 준비되지 않음으로 답하고 /admin/status · /admin/services 는 그대로 동작한다.
+    url: ${ADMIN_DB_URL:}
+    username: ${ADMIN_DB_USERNAME:}
+    password: ${ADMIN_DB_PASSWORD:}
+    pool-size: ${ADMIN_DB_POOL_SIZE:6}
+
+  auth:
+    # 로그인 서버 주소. 서비스 이름이면 Eureka(LoadBalanced), 호스트:포트면 직접 호출한다.
+    base-url: ${ADMIN_AUTH_BASE_URL:http://SJ-LAB-AUTHSERVER}
+
+  access:
+    # 관리자 페이지 접근 허용 계정 목록(쉼표 구분). 예: ADMIN_USERNAMES=admin,sjlee
+    # public 저장소이므로 기본값은 비워 둔다 — 비어 있으면 데이터 API 는 403(ADMIN_NOT_CONFIGURED)으로 차단한다.
+    usernames: ${ADMIN_USERNAMES:}
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: false
+    # Map 으로 돌려줄 때 값이 null 인 컬럼도 키를 남긴다.
+    call-setters-on-nulls: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.sjlab.admin: info

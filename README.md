@@ -1,0 +1,52 @@
+# sj-lab-admin
+
+SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
+
+흩어져 있던 운영 상태(마이크로서비스 가동 현황, 회원 활동, 공개 API 사용량, 공공데이터 배치 적재 현황)를 한 화면에서 조회할 수 있도록 집계하는 **읽기 전용** Spring Boot 서비스입니다.
+
+## 기술 스택
+
+- Java 17 · Spring Boot 3.3.2 · Spring Cloud 2023.0.3 (Netflix Eureka Client)
+- MyBatis 3.0.3 · PostgreSQL (HikariCP, `readOnly=true`)
+- Maven (`mvnw` / `mvnw.cmd`) · Docker (`eclipse-temurin:17-jdk-alpine`)
+
+## 주요 기능
+
+| 엔드포인트 | 권한 | 역할 |
+|---|---|---|
+| `GET /admin/status` | 공개 | 서비스 기동 · DB 연결 · 관리자 목록 설정 여부 확인 |
+| `GET /admin/me` | 로그인 | 로그인 계정 확인 및 관리자 권한 판정 |
+| `GET /admin/overview` | 관리자 | 4개 영역 핵심 지표 종합 요약 |
+| `GET /admin/services` | 관리자 | Eureka 등록 서비스 목록 및 인스턴스별 HTTP 응답 시간 측정 |
+| `GET /admin/members` | 관리자 | `member` 스키마 기준 회원 활동 요약 및 최근 활동 내역 |
+| `GET /admin/openapi?days=14` | 관리자 | `api` 스키마 기준 API 키 · 일별 호출량 · API별 응답시간/오류율 |
+| `GET /admin/batches` | 관리자 | `estate` · `map` · `qfield` 수집 표별 건수 및 최근 적재 시각 |
+
+## 환경변수
+
+| 변수 | 필수 | 설명 |
+|---|---|---|
+| `ADMIN_USERNAMES` | **관리자 접근 시 필수** | 관리자 허용 계정 목록(쉼표 구분). 비어 있으면 데이터 API 접근 차단(`403 ADMIN_NOT_CONFIGURED`) |
+| `ADMIN_DB_URL` | 선택 | PostgreSQL JDBC URL (없어도 기동하며 서비스 상태판은 동작) |
+| `ADMIN_DB_USERNAME` | 선택 | DB 계정 (운영은 `openapi-db-credentials` Secret 공유) |
+| `ADMIN_DB_PASSWORD` | 선택 | DB 비밀번호 |
+| `ADMIN_DB_POOL_SIZE` | 선택 | 커넥션 풀 크기 (기본 6) |
+| `ADMIN_AUTH_BASE_URL` | 선택 | 인증 서버 주소 (기본 `http://SJ-LAB-AUTHSERVER`) |
+
+## 로컬 빌드 및 실행
+
+```powershell
+# 빌드 및 테스트
+.\mvnw.cmd clean package
+
+# 로컬 실행 (Eureka localhost:8761 등록, 포트 8130)
+$env:ADMIN_USERNAMES = "본인계정"
+java -jar target\sj-lab-admin.jar --spring.profiles.active=local --server.port=8130
+```
+
+통합 실행은 총괄 저장소(`sj-lab`)의 `scripts\local-stack.ps1 start` 를 사용합니다.
+
+## 현재 한계
+
+- 조회 전용이며, 회원 차단·키 강제 폐기·배치 수동 실행 같은 쓰기 기능은 포함하지 않습니다.
+- 운영 DB 공유 계정(`openapi_svc`)에 `qfield` 스키마 조회 권한이 없으면 현장 시설물 항목은 "권한 없음"으로 표시됩니다.

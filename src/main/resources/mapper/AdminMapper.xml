@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sjlab.admin.mapper.AdminMapper">
+
+    <select id="selectPing" resultType="java.lang.Integer">
+        select 1
+    </select>
+
+    <!-- 표 존재 여부를 먼저 확인한 뒤 SELECT 권한을 본다(없는 표에 has_table_privilege 를 부르면 오류). -->
+    <select id="selectTableAccessible" resultType="java.lang.Boolean">
+        select case
+            when to_regclass(#{tableName}) is not null
+            then has_table_privilege(current_user, #{tableName}, 'SELECT')
+            else false
+        end
+    </select>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         회원 현황 (member 스키마) — 표마다 따로 읽어 일부 표가 없어도 나머지는 정상 집계
+         ═══════════════════════════════════════════════════════════════════════ -->
+
+    <select id="selectFavoriteByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(reg_date), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_favorite
+        group by username
+    </select>
+
+    <select id="selectRecentByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(viewed_at), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_recent
+        group by username
+    </select>
+
+    <select id="selectNoteByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(update_at), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_note
+        group by username
+    </select>
+
+    <select id="selectReviewByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(update_at), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_review
+        group by username
+    </select>
+
+    <select id="selectPlanByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               count(*) filter (where plan_status = 'PLANNED')::bigint as planned_cnt,
+               count(*) filter (where plan_status = 'DONE')::bigint as done_cnt,
+               to_char(max(update_at), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_visit_plan
+        group by username
+    </select>
+
+    <!-- 토큰 컬럼(refresh_token, access_token)은 절대 조회하지 않는다. -->
+    <select id="selectKakaoByUser" resultType="map">
+        select username,
+               enabled,
+               fail_count,
+               to_char(linked_at, 'YYYY-MM-DD HH24:MI:SS') as linked_at,
+               to_char(last_sent_at, 'YYYY-MM-DD HH24:MI:SS') as last_sent_at
+        from member.estate_kakao
+    </select>
+
+    <select id="selectRecentFavorites" resultType="map">
+        select 'FAVORITE' as activity_type,
+               username,
+               coalesce(nullif(apt_nm, ''), apt_seq) as target_name,
+               coalesce(umd_nm, '') as sub_info,
+               to_char(reg_date, 'YYYY-MM-DD HH24:MI:SS') as happened_at
+        from member.estate_favorite
+        order by reg_date desc
+        limit #{limit}
+    </select>
+
+    <select id="selectRecentReviews" resultType="map">
+        select 'REVIEW' as activity_type,
+               username,
+               apt_seq as target_name,
+               coalesce(to_char(visit_date, 'YYYY-MM-DD'), '') as sub_info,
+               to_char(update_at, 'YYYY-MM-DD HH24:MI:SS') as happened_at
+        from member.estate_review
+        order by update_at desc
+        limit #{limit}
+    </select>
+
+    <select id="selectRecentPlans" resultType="map">
+        select 'PLAN' as activity_type,
+               username,
+               apt_seq as target_name,
+               coalesce(to_char(plan_date, 'YYYY-MM-DD'), '') || ' (' || coalesce(plan_status, '') || ')' as sub_info,
+               to_char(update_at, 'YYYY-MM-DD HH24:MI:SS') as happened_at
+        from member.estate_visit_plan
+        order by update_at desc
+        limit #{limit}
+    </select>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         OpenAPI 사용량 (api 스키마) — key_hash 는 절대 조회하지 않는다
+         ═══════════════════════════════════════════════════════════════════════ -->
+
+    <select id="selectOpenApiKeySummary" resultType="map">
+        select count(*)::bigint as total_keys,
+               count(*) filter (where use_yn = 'y')::bigint as active_keys,
+               count(*) filter (where use_yn != 'y')::bigint as revoked_keys,
+               count(distinct owner_username)::bigint as owner_count
+        from api.openapi_api_key
+    </select>
+
+    <select id="selectOpenApiUsageSummary" resultType="map">
+        select count(*) filter (where called_date = current_date)::bigint as today_calls,
+               count(*)::bigint as period_calls,
+               count(*) filter (where status_code >= 400)::bigint as error_calls,
+               coalesce(round(avg(elapsed_ms))::integer, 0) as avg_elapsed_ms
+        from api.openapi_api_usage
+        where called_date >= current_date - (#{days} - 1)
+    </select>
+
+    <select id="selectOpenApiDailyUsage" resultType="map">
+        with dates as (
+            select generate_series(current_date - (#{days} - 1), current_date, interval '1 day')::date as d
+        ),
+        agg as (
+            select called_date,
+                   count(*)::bigint as call_count,
+                   count(*) filter (where status_code >= 400)::bigint as error_count,
+                   coalesce(round(avg(elapsed_ms))::integer, 0) as avg_elapsed_ms
+            from api.openapi_api_usage
+            where called_date >= current_date - (#{days} - 1)
+            group by called_date
+        )
+        select to_char(dates.d, 'YYYY-MM-DD') as called_date,
+               coalesce(agg.call_count, 0)::bigint as call_count,
+               coalesce(agg.error_count, 0)::bigint as error_count,
+               coalesce(agg.avg_elapsed_ms, 0) as avg_elapsed_ms
+        from dates
+        left join agg on agg.called_date = dates.d
+        order by dates.d asc
+    </select>
+
+    <select id="selectOpenApiByApi" resultType="map">
+        select api_id,
+               count(*)::bigint as call_count,
+               count(*) filter (where status_code >= 400)::bigint as error_count,
+               coalesce(round(avg(elapsed_ms))::integer, 0) as avg_elapsed_ms,
+               to_char(max(called_at), 'YYYY-MM-DD HH24:MI:SS') as last_called_at
+        from api.openapi_api_usage
+        where called_date >= current_date - (#{days} - 1)
+        group by api_id
+        order by call_count desc, api_id asc
+        limit 50
+    </select>
+
+    <select id="selectOpenApiKeys" resultType="map">
+        select k.key_id,
+               k.owner_username,
+               k.key_prefix,
+               k.label,
+               k.daily_quota,
+               k.use_yn,
+               to_char(k.reg_date, 'YYYY-MM-DD HH24:MI:SS') as reg_date,
+               to_char(k.last_used_at, 'YYYY-MM-DD HH24:MI:SS') as last_used_at,
+               coalesce(u.today_calls, 0)::bigint as today_calls,
+               coalesce(u.period_calls, 0)::bigint as period_calls
+        from api.openapi_api_key k
+        left join (
+            select key_id,
+                   count(*) filter (where called_date = current_date)::bigint as today_calls,
+                   count(*)::bigint as period_calls
+            from api.openapi_api_usage
+            where called_date >= current_date - (#{days} - 1)
+            group by key_id
+        ) u on u.key_id = k.key_id
+        order by (case when k.use_yn = 'y' then 0 else 1 end),
+                 coalesce(u.today_calls, 0) desc,
+                 k.reg_date desc
+        limit 100
+    </select>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         배치 적재 현황 (estate / map / qfield)
+         ═══════════════════════════════════════════════════════════════════════ -->
+
+    <select id="selectTableRowEstimate" resultType="java.lang.Long">
+        select greatest(0, coalesce(reltuples::bigint, 0))
+        from pg_class
+        where oid = to_regclass(#{tableName})
+    </select>
+
+    <select id="selectEstateLatestBound" resultType="map">
+        select deal_year, deal_month
+        from
+        <choose>
+            <when test="kind == 'apt_trade'">estate.apt_trade</when>
+            <otherwise>estate.apt_rent</otherwise>
+        </choose>
+        where deal_year is not null
+        order by deal_year desc, deal_month desc
+        limit 1
+    </select>
+
+    <select id="selectEstateLatestLoad" resultType="java.lang.String">
+        select to_char(max(created_at), 'YYYY-MM-DD HH24:MI:SS')
+        from
+        <choose>
+            <when test="kind == 'apt_trade'">estate.apt_trade</when>
+            <otherwise>estate.apt_rent</otherwise>
+        </choose>
+        where deal_year = #{dealYear} and deal_month = #{dealMonth}
+    </select>
+
+    <select id="selectComplexBatchStats" resultType="map">
+        select count(*)::bigint as total_rows,
+               count(geom)::bigint as geocoded_rows,
+               to_char(max(reg_date), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+        from estate.apt_complex
+    </select>
+
+    <!-- 표 이름은 파라미터 치환(${}) 대신 XML 고정 분기(<choose>)만 사용한다. -->
+    <select id="selectMapTableBatchStats" resultType="map">
+        <choose>
+            <when test="kind == 'cctv_info'">
+                select count(*)::bigint as row_count,
+                       to_char(max(updated_at), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.cctv_info
+            </when>
+            <when test="kind == 'bus_stop_info'">
+                select count(*)::bigint as row_count,
+                       to_char(max(collected_on), 'YYYY-MM-DD') as last_updated_at
+                from map.bus_stop_info
+            </when>
+            <when test="kind == 'convenience_store'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.convenience_store
+            </when>
+            <when test="kind == 'hospital'">
+                select count(*)::bigint as row_count,
+                       to_char(max(collected_on), 'YYYY-MM-DD') as last_updated_at
+                from map.hospital
+            </when>
+            <when test="kind == 'pharmacy'">
+                select count(*)::bigint as row_count,
+                       to_char(max(collected_on), 'YYYY-MM-DD') as last_updated_at
+                from map.pharmacy
+            </when>
+            <when test="kind == 'government_office'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.government_office
+            </when>
+            <when test="kind == 'school'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.school
+            </when>
+            <when test="kind == 'park'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.park
+            </when>
+            <when test="kind == 'library'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.library
+            </when>
+            <when test="kind == 'market'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.market
+            </when>
+            <when test="kind == 'daycare'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.daycare
+            </when>
+            <otherwise>
+                select 0::bigint as row_count, null::text as last_updated_at
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectQfieldFacilityCount" resultType="java.lang.Long">
+        select count(*)::bigint from qfield.facility_total_view
+    </select>
+</mapper>
