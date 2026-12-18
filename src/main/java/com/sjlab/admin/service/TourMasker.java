@@ -108,6 +108,55 @@ public final class TourMasker {
         return result;
     }
 
+    /**
+     * 접속 현황: 사람별 · 최근 접속의 아이디는 가명으로, IP 는 앞 두 마디만 남긴다(2026-12-18).
+     * 두 목록이 같은 가명을 쓴다 — 같은 사람이 목록마다 다른 이름이면 읽을 수 없다.
+     */
+    public static Map<String, Object> visits(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        Pseudonyms names = new Pseudonyms("회원");
+        for (String key : new String[] {"people", "recent"}) {
+            if (!source.containsKey(key)) {
+                continue;
+            }
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Map<String, Object> row : rows(source.get(key))) {
+                Map<String, Object> copy = new LinkedHashMap<>(row);
+                copy.put("username", names.of(row.get("username")));
+                copy.put("client_ip", maskIp(row.get("client_ip")));
+                rows.add(copy);
+            }
+            result.put(key, rows);
+        }
+        if (source.containsKey("viewer_ip")) {
+            result.put("viewer_ip", maskIp(source.get("viewer_ip")));
+        }
+        result.put("masked", true);
+        return result;
+    }
+
+    /** 123.45.67.89 → 123.45.*.* / IPv6 는 앞 두 마디 + :* / 모르는 모양은 (가림). */
+    static String maskIp(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        String ip = String.valueOf(raw).trim();
+        if (ip.isEmpty()) {
+            return "";
+        }
+        String[] v4 = ip.split("\\.");
+        if (v4.length == 4) {
+            return v4[0] + "." + v4[1] + ".*.*";
+        }
+        if (ip.contains(":")) {
+            String[] v6 = ip.split(":");
+            if (v6.length >= 2) {
+                return v6[0] + ":" + v6[1] + ":*";
+            }
+        }
+        return HIDDEN;
+    }
+
     /** 가릴 것이 없는 응답(종합 · 배치)에도 둘러보기 표시만 붙인다. */
     public static Map<String, Object> markOnly(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>(source);

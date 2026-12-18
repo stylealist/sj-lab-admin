@@ -120,7 +120,14 @@ public class AdminService {
             "admin", "관리자 페이지",
             "login", "로그인 화면");
 
-    /** 사이트 접속 현황 (stats.site_visit). 계정 · IP 는 표에 없으므로 둘러보기에서도 가릴 것이 없다. */
+    /** 사람별 · 최근 접속 목록 길이. */
+    private static final int VISIT_PEOPLE_LIMIT = 100;
+    private static final int VISIT_RECENT_LIMIT = 100;
+
+    /**
+     * 사이트 접속 현황 (stats.site_visit). 아이디 · IP 칸이 있으면 사람별 · 최근 접속 목록도 담는다
+     * (2026-12-18). 둘러보기 응답은 컨트롤러가 {@link TourMasker#visits} 로 가린다.
+     */
     public Map<String, Object> getVisits(int rawDays) {
         int days = Math.max(1, Math.min(90, rawDays));
         AdminMapper mapper = mapperProvider.getIfAvailable();
@@ -167,7 +174,41 @@ public class AdminService {
         result.put("summary", summary);
         result.put("daily", safeList(() -> mapper.selectVisitDaily(days)));
         result.put("by_site", bySite);
+
+        boolean identity = safeInt(() -> mapper.selectVisitIdentityColumns()) == 2;
+        result.put("identity_ready", identity);
+        if (identity) {
+            List<Map<String, Object>> people = new ArrayList<>();
+            for (Map<String, Object> row : safeList(() -> mapper.selectVisitPeople(days, VISIT_PEOPLE_LIMIT))) {
+                Map<String, Object> copy = new LinkedHashMap<>(row);
+                List<String> labels = new ArrayList<>();
+                for (String site : str(row.get("sites")).split(",")) {
+                    if (!site.isBlank()) {
+                        labels.add(SITE_LABELS.getOrDefault(site, site));
+                    }
+                }
+                copy.put("site_labels", labels);
+                people.add(copy);
+            }
+            List<Map<String, Object>> recent = new ArrayList<>();
+            for (Map<String, Object> row : safeList(() -> mapper.selectVisitRecent(VISIT_RECENT_LIMIT))) {
+                Map<String, Object> copy = new LinkedHashMap<>(row);
+                copy.put("label", SITE_LABELS.getOrDefault(str(row.get("site")), str(row.get("site"))));
+                recent.add(copy);
+            }
+            result.put("people", people);
+            result.put("recent", recent);
+        }
         return result;
+    }
+
+    private static int safeInt(java.util.function.Supplier<Integer> supplier) {
+        try {
+            Integer value = supplier.get();
+            return value == null ? 0 : value;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     public Map<String, Object> getServiceStatuses(boolean refresh) {

@@ -7,7 +7,9 @@ import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.TourMasker;
 import com.sjlab.admin.service.VisitRecorder;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -82,17 +84,44 @@ public class AdminController {
         return ResponseEntity.noContent().build();
     }
 
-    /** 사이트 접속 현황. 계정 · IP 는 저장하지 않으므로 둘러보기에서도 같은 값이다(표시만 붙인다). */
+    /**
+     * 사이트 접속 현황. 아이디 · IP 칸이 있으면 사람별 · 최근 접속 목록도 담는다. 지금 보고 있는
+     * 사람의 IP 와 같은 줄에는 {@code mine:true} 를 붙인다(내 접속과 외부 접속을 가르려고).
+     * 둘러보기 응답은 아이디를 가명으로, IP 를 앞 두 마디만 남겨 보낸다.
+     */
     @GetMapping("/visits")
     public Map<String, Object> visits(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestParam(name = "days", defaultValue = "14") int days) {
+            @RequestParam(name = "days", defaultValue = "14") int days,
+            HttpServletRequest request) {
         boolean admin = isAdmin(authorization);
-        Map<String, Object> data = adminService.getVisits(days);
-        return admin ? data : TourMasker.markOnly(data);
+        Map<String, Object> data = new LinkedHashMap<>(adminService.getVisits(days));
+        String viewerIp = VisitRecorder.cleanIpForCompare(clientIp(request));
+        if (Boolean.TRUE.equals(data.get("identity_ready"))) {
+            data.put("viewer_ip", viewerIp);
+            data.put("people", markMine(data.get("people"), viewerIp));
+            data.put("recent", markMine(data.get("recent"), viewerIp));
+        }
+        return admin ? data : TourMasker.visits(data);
     }
 
-    /** 로그인 화면 방문자를 가르는 데만 쓴다(저장하지 않는다). 게이트웨이 · ingress 가 붙인 X-Forwarded-For 의 첫 값. */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> markMine(Object rows, String viewerIp) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (rows instanceof List<?> list) {
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> m) {
+                    Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) m);
+                    Object ip = copy.get("client_ip");
+                    copy.put("mine", viewerIp != null && ip != null && viewerIp.equals(String.valueOf(ip)));
+                    out.add(copy);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 접속한 곳의 IP. 게이트웨이 · ingress 가 붙인 X-Forwarded-For 의 첫 값. */
     private static String clientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {

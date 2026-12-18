@@ -70,4 +70,13 @@ public interface AdminMapper {
     List<Map<String, Object>> selectVisitDaily(@Param("days") int days);
 
     List<Map<String, Object>> selectVisitBySite(@Param("days") int days);
+
+    /** username · client_ip 칸 수(2 면 아이디 · IP 를 함께 적는 DB). */
+    Integer selectVisitIdentityColumns();
+
+    /** 기간 안에 들어온 사람(아이디 + IP 묶음)별 열람 수 · 처음 · 마지막 · 연 사이트. */
+    List<Map<String, Object>> selectVisitPeople(@Param("days") int days, @Param("limit") int limit);
+
+    /** 최근 접속 건별 목록. */
+    List<Map<String, Object>> selectVisitRecent(@Param("limit") int limit);
 }

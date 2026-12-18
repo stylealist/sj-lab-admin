@@ -78,4 +78,26 @@ class TourMaskerTest {
         assertEquals("instance-1", inst.get("instance_id"));
         assertTrue(TourMasker.markOnly(row("a", 1)).containsKey("masked"));
     }
+
+    @Test
+    void visitsHideUsernameAndIpTail() {
+        Map<String, Object> src = row(
+                "identity_ready", true,
+                "viewer_ip", "211.36.10.20",
+                "people", List.of(row("username", "alice", "client_ip", "211.36.10.20", "views", 3L)),
+                "recent", List.of(row("username", "alice", "client_ip", "211.36.10.20"),
+                        row("username", null, "client_ip", "2001:db8:aa::1")));
+        Map<String, Object> out = TourMasker.visits(src);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> people = (List<Map<String, Object>>) out.get("people");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> recent = (List<Map<String, Object>>) out.get("recent");
+        assertEquals("회원 01", people.get(0).get("username"));
+        assertEquals("회원 01", recent.get(0).get("username"));
+        assertEquals("211.36.*.*", people.get(0).get("client_ip"));
+        assertNull(recent.get(1).get("username"));
+        assertEquals("2001:db8:*", recent.get(1).get("client_ip"));
+        assertEquals("211.36.*.*", out.get("viewer_ip"));
+        assertEquals(3L, people.get(0).get("views"));
+        assertEquals("alice", ((List<Map<String, Object>>) src.get("people")).get(0).get("username"));
+        assertTrue(Boolean.TRUE.equals(out.get("masked")));
+    }
 }

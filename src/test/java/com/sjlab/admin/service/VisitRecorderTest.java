@@ -54,4 +54,14 @@ class VisitRecorderTest {
         assertEquals(30, allowed);
         assertTrue(recorder.withinLimit("other"));
     }
+
+    @Test
+    void cleansIpValues() {
+        assertEquals("1.2.3.4", VisitRecorder.cleanIp(" 1.2.3.4 "));
+        assertEquals("1.2.3.4", VisitRecorder.cleanIp("1.2.3.4:51234"));
+        assertEquals("2001:db8::1", VisitRecorder.cleanIp("2001:db8::1"));
+        assertEquals("2001:db8::1", VisitRecorder.cleanIp("[2001:db8::1]:443"));
+        assertEquals(null, VisitRecorder.cleanIp("<script>"));
+        assertEquals(null, VisitRecorder.cleanIp(""));
+    }
 }

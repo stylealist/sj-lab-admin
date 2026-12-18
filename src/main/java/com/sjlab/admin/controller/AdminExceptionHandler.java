@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -43,6 +44,12 @@ public class AdminExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleTypeMismatch(
             MethodArgumentTypeMismatchException e) {
         return body(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "파라미터 형식이 올바르지 않습니다.");
+    }
+
+    /** 없는 방법(예: 없앤 DELETE /visits)은 405 로 답한다 — 아래 Exception 처리로 빠지면 502 "조회 실패" 로 보인다. */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        return body(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "지원하지 않는 요청 방법입니다.");
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)

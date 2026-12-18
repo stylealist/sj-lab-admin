@@ -357,4 +357,44 @@
         group by site
         order by views desc
     </select>
+
+    <!-- 아이디 · IP 칸(2026-12-18 db/stats/stats_site_visit_identity.sql). 없으면 아래 두 질의를 부르지 않는다. -->
+    <select id="selectVisitIdentityColumns" resultType="int">
+        select count(*)::int
+        from information_schema.columns
+        where table_schema = 'stats' and table_name = 'site_visit'
+          and column_name in ('username', 'client_ip')
+    </select>
+
+    <!-- 사람별: 로그인한 사람은 아이디 + IP 로 묶는다(체험용 계정 demo 를 여러 사람이 같이 쓰기 때문).
+         로그인 화면만 본 사람은 IP 하나로 묶인다. 아이디 · IP 를 지운 옛 기록은 빠진다. -->
+    <select id="selectVisitPeople" resultType="map">
+        select username,
+               client_ip,
+               count(*)::bigint as views,
+               count(distinct visit_date)::bigint as days,
+               bool_or(is_mobile) as used_mobile,
+               string_agg(distinct site, ',' order by site) as sites,
+               to_char(min(visited_at) at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as first_at,
+               to_char(max(visited_at) at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from stats.site_visit
+        where visit_date >= (now() at time zone 'Asia/Seoul')::date - (#{days} - 1)
+          and (username is not null or client_ip is not null)
+        group by username, client_ip
+        order by max(visited_at) desc
+        limit #{limit}
+    </select>
+
+    <select id="selectVisitRecent" resultType="map">
+        select to_char(visited_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS') as visited_at,
+               site,
+               path,
+               username,
+               client_ip,
+               is_mobile,
+               signed_in
+        from stats.site_visit
+        order by visited_at desc
+        limit #{limit}
+    </select>
 </mapper>

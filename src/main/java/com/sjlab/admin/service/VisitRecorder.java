@@ -23,12 +23,16 @@ import org.springframework.stereotype.Service;
  *
  * <p><b>이 서비스에서 유일하게 DB 에 쓰는 곳이다.</b> 조회용 커넥션(readOnly)은 그대로 두고,
  * 같은 접속 정보로 <b>작은 쓰기 전용 풀</b>(최대 2개)을 따로 열어 {@code stats.site_visit} 에 INSERT 만 한다.
- * 수정 · 삭제는 하지 않는다. sj-lab-estate 가 회원 기능만 별도 커넥션으로 쓰는 것과 같은 구조다.
+ * 수정 · 삭제는 하지 않는다(화면에서 지우는 기능은 2026-12-18 사용자 요청으로 없앴다 — 지울 일이 있으면
+ * DB 담당자가 SQL 로 지운다).
+ * sj-lab-estate 가 회원 기능만 별도 커넥션으로 쓰는 것과 같은 구조다.
  *
- * <p>개인정보: 계정 이름과 IP 를 저장하지 않는다. {@code visitor_key} 는 "그날만 쓰는 무작위 값 + 계정
- * (로그인 화면은 IP)" 의 SHA-256 이다. 무작위 값은 메모리에만 있고 날이 바뀌면 새로 만든다 — 그래서
- * 날짜가 지나면 누구의 기록인지 서버도 되짚을 수 없다. 서버가 하루 중간에 재시작하면 그날 방문자가
- * 조금 늘어날 수 있다(같은 사람이 다른 값을 받는다).
+ * <p>아이디 · IP(2026-12-18 사용자 지정: "ip와 아이디 모두 남겨줘"): {@code username} · {@code client_ip}
+ * 칸이 있으면 함께 적는다. 저절로 지우지 않는다. 칸이 없는 DB(옛 스크립트만 실행)에서는
+ * 예전처럼 익명 값만 적는다. 둘러보기 화면에서는 {@link TourMasker#visits} 가 가린다.
+ *
+ * <p>방문자 수는 여전히 {@code visitor_key} 로 센다 — "그날만 쓰는 무작위 값 + 계정(로그인 화면은 IP)"
+ * 의 SHA-256 이다. 아이디 · IP 를 지운 뒤에도 하루 방문자 집계가 그대로 남게 하려는 것이다.
  *
  * <p>기록은 화면의 부가 기능이라 <b>어떤 경우에도 예외를 밖으로 내보내지 않는다</b>(표가 없거나,
  * DB 가 멈췄거나, 너무 자주 불러도 조용히 버린다).
@@ -55,6 +59,8 @@ public class VisitRecorder {
     private volatile HikariDataSource writerDataSource;
     private volatile Boolean tableReady;
     private volatile long tableCheckedAt;
+    private volatile Boolean identityReady;
+    private volatile long identityCheckedAt;
 
     private volatile LocalDate saltDate;
     private volatile byte[] salt;
@@ -75,7 +81,7 @@ public class VisitRecorder {
      * @param path      주소 경로(쿼리 · 해시는 버린다)
      * @param mobile    화면 폭 760px 이하
      * @param username  로그인한 계정(로그인 화면이면 null)
-     * @param clientIp  로그인 화면에서 방문자를 가르는 데만 쓴다(저장하지 않는다)
+     * @param clientIp  접속한 곳의 IP(칸이 있으면 함께 적는다)
      * @return 실제로 기록했으면 true
      */
     public boolean record(String site, String path, boolean mobile, String username, String clientIp) {
@@ -96,14 +102,75 @@ public class VisitRecorder {
             if (jdbc == null || !tableReady(jdbc)) {
                 return false;
             }
-            jdbc.update("insert into " + TABLE + " (site, path, visitor_key, signed_in, is_mobile) values (?, ?, ?, ?, ?)",
-                    site, cleanPath(path), visitorKey, signedIn, mobile);
+            if (identityReady(jdbc)) {
+                jdbc.update("insert into " + TABLE
+                                + " (site, path, visitor_key, signed_in, is_mobile, username, client_ip)"
+                                + " values (?, ?, ?, ?, ?, ?, ?)",
+                        site, cleanPath(path), visitorKey, signedIn, mobile,
+                        signedIn ? clip(username, 100) : null, clip(cleanIp(clientIp), 64));
+            } else {
+                jdbc.update("insert into " + TABLE + " (site, path, visitor_key, signed_in, is_mobile) values (?, ?, ?, ?, ?)",
+                        site, cleanPath(path), visitorKey, signedIn, mobile);
+            }
             return true;
         } catch (Exception e) {
             warnOnce("접속 기록 실패: " + e.getClass().getSimpleName());
             tableReady = null; // 표가 지워졌거나 권한이 빠졌을 수 있다 — 다음에 다시 확인
+            identityReady = null;
             return false;
         }
+    }
+
+    /** IP 값만 남긴다(포트 · 공백 · 대괄호 제거). 모양이 이상하면 null. */
+    static String cleanIp(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String ip = raw.trim();
+        if (ip.startsWith("[") && ip.contains("]")) {
+            ip = ip.substring(1, ip.indexOf(']')); // [IPv6]:port
+        } else if (ip.indexOf(':') > 0 && ip.indexOf(':') == ip.lastIndexOf(':')) {
+            ip = ip.substring(0, ip.indexOf(':')); // IPv4:port
+        }
+        if (ip.isEmpty() || !ip.matches("[0-9A-Fa-f:.]+")) {
+            return null;
+        }
+        return ip;
+    }
+
+    /** 내 접속 가르기용 — 저장할 때와 같은 모양으로 맞춘다. */
+    public static String cleanIpForCompare(String raw) {
+        return cleanIp(raw);
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() > max ? value.substring(0, max) : value;
+    }
+
+    /** username · client_ip 칸이 둘 다 있는지(없으면 60초마다 다시 본다). */
+    private boolean identityReady(JdbcTemplate jdbc) {
+        long now = System.currentTimeMillis();
+        Boolean cached = identityReady;
+        if (cached != null && (cached || now - identityCheckedAt < READY_RECHECK_MS)) {
+            return cached;
+        }
+        boolean ready;
+        try {
+            Integer cols = jdbc.queryForObject(
+                    "select count(*) from information_schema.columns"
+                            + " where table_schema = 'stats' and table_name = 'site_visit'"
+                            + " and column_name in ('username', 'client_ip')",
+                    Integer.class);
+            ready = cols != null && cols == 2;
+        } catch (Exception e) {
+            ready = false;
+        }
+        identityReady = ready;
+        identityCheckedAt = now;
+        return ready;
     }
 
     /** 표가 있고 INSERT 권한이 있는지(60초 기억). */
