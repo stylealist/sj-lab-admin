@@ -202,7 +202,9 @@
         from
         <choose>
             <when test="kind == 'apt_trade'">estate.apt_trade</when>
-            <otherwise>estate.apt_rent</otherwise>
+            <when test="kind == 'apt_rent'">estate.apt_rent</when>
+            <when test="kind == 'offi_trade'">estate.offi_trade</when>
+            <otherwise>estate.offi_rent</otherwise>
         </choose>
         where deal_year is not null
         order by deal_year desc, deal_month desc
@@ -214,7 +216,9 @@
         from
         <choose>
             <when test="kind == 'apt_trade'">estate.apt_trade</when>
-            <otherwise>estate.apt_rent</otherwise>
+            <when test="kind == 'apt_rent'">estate.apt_rent</when>
+            <when test="kind == 'offi_trade'">estate.offi_trade</when>
+            <otherwise>estate.offi_rent</otherwise>
         </choose>
         where deal_year = #{dealYear} and deal_month = #{dealMonth}
     </select>

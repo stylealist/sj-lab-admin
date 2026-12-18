@@ -333,6 +333,8 @@ public class AdminService {
         // 1) 부동산 실거래 (추정 건수 + 최신 월 적재 시각 — 전수 스캔 방지)
         items.add(buildEstateTradeBatch(mapper, "apt_trade", "estate.apt_trade", "아파트 매매 실거래"));
         items.add(buildEstateTradeBatch(mapper, "apt_rent", "estate.apt_rent", "아파트 전월세 실거래"));
+        items.add(buildEstateTradeBatch(mapper, "offi_trade", "estate.offi_trade", "오피스텔 매매 실거래"));
+        items.add(buildEstateTradeBatch(mapper, "offi_rent", "estate.offi_rent", "오피스텔 전월세 실거래"));
         items.add(buildComplexBatch(mapper));
 
         // 2) 지도 · 주변시설 공공데이터 배치 (map 스키마)
