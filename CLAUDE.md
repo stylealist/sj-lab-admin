@@ -31,11 +31,11 @@ mvnw.cmd test                                                 # 스모크 + 권�
 ## 반드시 지킬 것
 
 - **조회 전용입니다.** `AdminDataSourceConfig` 가 커넥션을 `readOnly=true` 로 엽니다. 쓰기 기능을 넣기 전에는 반드시 사용자 확인을 받을 것.
-- **관리자 권한 판정은 환경변수 `ADMIN_USERNAMES` 로만 합니다.**
-  - 쉼표 구분 계정 목록(대소문자 무시·트림). public 저장소이므로 `application.yml` 에 계정을 적지 말 것.
-  - 목록이 비어 있으면 보안을 위해 모든 데이터 API 를 `403 ADMIN_NOT_CONFIGURED` 로 차단한다.
-  - 목록에 없는 로그인 계정은 `403 FORBIDDEN` 으로 차단한다.
-  - `GET /admin/status` 는 Jenkins Verify 용으로 인증 없이 200 응답하되, 관리자 계정명 등 민감 정보는 절대 포함하지 않는다.
+- **관리자는 QFieldCloud 조직(Organizations)에서 admin 역할인 계정입니다**(2026-12-18 사용자 지정, 조직 소유자 포함).
+  - 판정 값은 로그인 서버가 로그인할 때 확인해 JWT 에 담은 `qfc_org_admin` 이고, `AuthClient` 가 `GET /auth/me` 로 받아 온다(60초 캐시). **이 서비스에 계정 목록 설정을 다시 만들지 말 것** — 전에는 `ADMIN_USERNAMES`(쿠버네티스 Secret `admin-credentials`)였는데 사용자가 "쿠버에서 설정하는 게 아니라 QFieldCloud 권한으로" 바꾸라고 했다.
+  - 값이 없으면(로그인 서버가 옛 판 · 바뀌기 전에 받은 출입증) **관리자 아님**으로 읽는다. 문을 여는 쪽으로 넘겨짚지 않는다. 그래서 배포는 로그인 서버가 먼저다.
+  - 관리자가 아닌 로그인 계정은 `403 FORBIDDEN`. 메시지에 "다시 로그인" 안내가 들어 있다(역할은 로그인할 때 정해진다).
+  - `GET /admin/status` 는 Jenkins Verify 용으로 인증 없이 200 응답하되, 관리자 계정명 등 민감 정보는 절대 포함하지 않는다(판정 기준 `admin_source` 만 알린다).
 - **DB 접속 정보가 없어도 서비스는 떠야 합니다.** `DataSourceAutoConfiguration` 을 제외해 `ADMIN_DB_URL` 이 비어 있어도 기동되고 `/admin/status` 와 `/admin/services` 가 동작한다.
 - **표가 없거나 권한이 없어도 502 로 무너지지 않습니다.** `to_regclass` 로 표 존재 여부를 먼저 본 뒤 `has_table_privilege(current_user, ..., 'SELECT')` 를 확인한다(없는 표에 바로 `has_table_privilege` 를 부르면 오류).
 - **민감 컬럼은 SQL 에서 아예 조회하지 않습니다.**
@@ -48,8 +48,8 @@ mvnw.cmd test                                                 # 스모크 + 권�
 
 | 경로 | 인증 | 설명 |
 |---|---|---|
-| `GET /admin/status` | 없음 | 서비스 가동·DB 준비·관리자 목록 설정 여부 (Verify 용) |
-| `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`) |
+| `GET /admin/status` | 없음 | 서비스 가동·DB 준비·관리자 판정 기준(`admin_source`) (Verify 용) |
+| `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`, `admin_source`) |
 | `GET /admin/overview?refresh=` | 관리자 | 서비스 · 회원 · OpenAPI · 배치 핵심 요약 |
 | `GET /admin/services?refresh=` | 관리자 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시) |
 | `GET /admin/members` | 관리자 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건 |

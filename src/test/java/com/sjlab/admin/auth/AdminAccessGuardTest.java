@@ -9,31 +9,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sjlab.admin.controller.AdminController;
 import org.junit.jupiter.api.Test;
 
+/** QFieldCloud 조직 admin 인 계정만 통과하는지 확인한다. */
 class AdminAccessGuardTest {
 
-    @Test
-    void emptyConfigBlocksEveryoneWithNotConfiguredCode() {
-        AdminAccessGuard guard = new AdminAccessGuard("  ");
-        assertFalse(guard.isConfigured());
-        assertFalse(guard.isAdmin("admin"));
+    private final AdminAccessGuard guard = new AdminAccessGuard();
 
-        AdminController.ForbiddenException ex =
-                assertThrows(AdminController.ForbiddenException.class, () -> guard.requireAdmin("admin"));
-        assertEquals("ADMIN_NOT_CONFIGURED", ex.code);
+    @Test
+    void organizationAdminPasses() {
+        AuthUser admin = new AuthUser("owner", true);
+        assertTrue(guard.isAdmin(admin));
+        assertDoesNotThrow(() -> guard.requireAdmin(admin));
     }
 
     @Test
-    void matchesTrimmedAndCaseInsensitiveUsernames() {
-        AdminAccessGuard guard = new AdminAccessGuard(" Admin , sjlee , ");
-        assertTrue(guard.isConfigured());
-        assertTrue(guard.isAdmin("admin"));
-        assertTrue(guard.isAdmin("SJLEE"));
-        assertFalse(guard.isAdmin("demo"));
-
-        assertDoesNotThrow(() -> guard.requireAdmin("admin"));
+    void othersAreForbidden() {
+        AuthUser member = new AuthUser("member", false);
+        assertFalse(guard.isAdmin(member));
+        assertFalse(guard.isAdmin(null));
 
         AdminController.ForbiddenException ex =
-                assertThrows(AdminController.ForbiddenException.class, () -> guard.requireAdmin("demo"));
+                assertThrows(AdminController.ForbiddenException.class, () -> guard.requireAdmin(member));
         assertEquals("FORBIDDEN", ex.code);
     }
 }

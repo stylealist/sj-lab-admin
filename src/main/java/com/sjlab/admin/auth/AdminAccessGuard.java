@@ -1,69 +1,30 @@
 package com.sjlab.admin.auth;
 
 import com.sjlab.admin.controller.AdminController;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Set;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 /**
  * 관리자 페이지 접근 권한 판정.
  *
- * <p>환경변수 {@code ADMIN_USERNAMES} (쉼표 구분)에 등록된 계정만 관리자 API 에 접근할 수 있다.
- * 목록이 비어 있으면 보안을 위해 모든 계정을 차단({@code ADMIN_NOT_CONFIGURED})한다.
+ * <p>QFieldCloud 의 조직(Organization)에서 {@code admin} 역할을 가진 계정(조직 소유자 포함)만 관리자다.
+ * 판정 값은 로그인 서버가 로그인할 때 QFieldCloud 에 물어 출입증(JWT)에 서명해 담고 {@code /auth/me} 로
+ * 알려 준다({@code qfc_org_admin}). 그래서 이 서비스에는 계정 목록 설정이 없다(2026-12-18 전에는
+ * 쿠버네티스 Secret 의 {@code ADMIN_USERNAMES} 목록으로 정했다).
  */
 @Component
 public class AdminAccessGuard {
 
-    private final Set<String> allowedUsernames;
-
-    public AdminAccessGuard(@Value("${admin.access.usernames:}") String rawUsernames) {
-        this.allowedUsernames = parseUsernames(rawUsernames);
-    }
-
-    public boolean isConfigured() {
-        return !allowedUsernames.isEmpty();
-    }
-
-    public boolean isAdmin(String username) {
-        if (!StringUtils.hasText(username) || allowedUsernames.isEmpty()) {
-            return false;
-        }
-        return allowedUsernames.contains(normalize(username));
+    public boolean isAdmin(AuthUser user) {
+        return user != null && user.organizationAdmin();
     }
 
     /** 관리자 권한이 없으면 403 예외를 던진다. */
-    public void requireAdmin(String username) {
-        if (allowedUsernames.isEmpty()) {
-            throw new AdminController.ForbiddenException(
-                    "ADMIN_NOT_CONFIGURED",
-                    "관리자 계정이 설정되지 않았습니다. 서버 환경변수 ADMIN_USERNAMES 를 확인해 주세요.");
-        }
-        if (!isAdmin(username)) {
+    public void requireAdmin(AuthUser user) {
+        if (!isAdmin(user)) {
             throw new AdminController.ForbiddenException(
                     "FORBIDDEN",
-                    "관리자 권한이 없는 계정입니다. 허용된 운영자 계정으로 로그인해 주세요.");
+                    "QFieldCloud 조직에서 admin 역할인 계정만 들어올 수 있습니다. "
+                            + "역할을 받은 뒤라면 로그아웃 후 다시 로그인해 주세요.");
         }
-    }
-
-    static Set<String> parseUsernames(String raw) {
-        if (!StringUtils.hasText(raw)) {
-            return Collections.emptySet();
-        }
-        Set<String> result = new LinkedHashSet<>();
-        for (String token : raw.split(",")) {
-            String normalized = normalize(token);
-            if (!normalized.isEmpty()) {
-                result.add(normalized);
-            }
-        }
-        return Collections.unmodifiableSet(result);
-    }
-
-    private static String normalize(String value) {
-        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 }

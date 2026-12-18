@@ -42,8 +42,8 @@ public class AuthClient {
         this.restTemplate = serviceName ? loadBalanced : direct;
     }
 
-    /** 토큰을 검증해 로그인 사용자명을 돌려준다. 없거나 만료되면 401. */
-    public String requireUsername(String authorizationHeader) {
+    /** 토큰을 검증해 로그인 계정과 QFieldCloud 조직 admin 여부를 돌려준다. 없거나 만료되면 401. */
+    public AuthUser requireUser(String authorizationHeader) {
         if (!StringUtils.hasText(authorizationHeader)) {
             throw new AdminController.UnauthorizedException(
                     "LOGIN_REQUIRED", "로그인이 필요합니다.");
@@ -51,7 +51,7 @@ public class AuthClient {
 
         Cached cached = cache.get(authorizationHeader);
         if (cached != null && System.currentTimeMillis() - cached.at < CACHE_TTL_MS) {
-            return cached.username;
+            return cached.user;
         }
 
         HttpHeaders headers = new HttpHeaders();
@@ -66,11 +66,14 @@ public class AuthClient {
                 throw new AdminController.UnauthorizedException(
                         "LOGIN_REQUIRED", "로그인 정보를 확인하지 못했습니다.");
             }
+            // 로그인 서버가 옛 판(이 값이 없을 때)이면 관리자 아님으로 읽는다 — 문을 여는 쪽으로 넘겨짚지 않는다.
+            boolean organizationAdmin = Boolean.TRUE.equals(body.get("qfc_org_admin"));
+            AuthUser user = new AuthUser(username.toString(), organizationAdmin);
             if (cache.size() >= CACHE_MAX) {
                 cache.clear();
             }
-            cache.put(authorizationHeader, new Cached(username.toString()));
-            return username.toString();
+            cache.put(authorizationHeader, new Cached(user));
+            return user;
         } catch (HttpStatusCodeException e) {
             cache.remove(authorizationHeader);
             throw new AdminController.UnauthorizedException(
@@ -83,11 +86,11 @@ public class AuthClient {
     }
 
     private static final class Cached {
-        private final String username;
+        private final AuthUser user;
         private final long at = System.currentTimeMillis();
 
-        private Cached(String username) {
-            this.username = username;
+        private Cached(AuthUser user) {
+            this.user = user;
         }
     }
 }

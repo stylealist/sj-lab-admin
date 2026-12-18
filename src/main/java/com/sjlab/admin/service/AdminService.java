@@ -1,6 +1,6 @@
 package com.sjlab.admin.service;
 
-import com.sjlab.admin.auth.AdminAccessGuard;
+import com.sjlab.admin.controller.AdminController;
 import com.sjlab.admin.mapper.AdminMapper;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -45,21 +45,18 @@ public class AdminService {
 
     private final ObjectProvider<AdminMapper> mapperProvider;
     private final ServiceStatusService serviceStatusService;
-    private final AdminAccessGuard adminAccessGuard;
 
     private volatile Map<String, Object> cachedBatches;
     private volatile long cachedBatchesAt;
 
     public AdminService(
             ObjectProvider<AdminMapper> mapperProvider,
-            ServiceStatusService serviceStatusService,
-            AdminAccessGuard adminAccessGuard) {
+            ServiceStatusService serviceStatusService) {
         this.mapperProvider = mapperProvider;
         this.serviceStatusService = serviceStatusService;
-        this.adminAccessGuard = adminAccessGuard;
     }
 
-    /** 서비스 가동 및 DB·권한 설정 여부(비인증 공개 헬스용). */
+    /** 서비스 가동 및 DB 준비 여부, 관리자 판정 기준(비인증 공개 헬스용 — 계정 이름은 담지 않는다). */
     public Map<String, Object> getStatus() {
         AdminMapper mapper = mapperProvider.getIfAvailable();
         boolean dbConfigured = mapper != null;
@@ -88,7 +85,7 @@ public class AdminService {
         if (dbReason != null) {
             result.put("db_reason", dbReason);
         }
-        result.put("admin_list_configured", adminAccessGuard.isConfigured());
+        result.put("admin_source", AdminController.ADMIN_SOURCE);
         result.put("checked_at", KST_FMT.format(Instant.now()));
         return result;
     }

@@ -22,11 +22,16 @@ SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
 | `GET /admin/openapi?days=14` | 관리자 | `api` 스키마 기준 API 키 · 일별 호출량 · API별 응답시간/오류율 |
 | `GET /admin/batches` | 관리자 | `estate` · `map` · `qfield` 수집 표별 건수 및 최근 적재 시각 |
 
+## 관리자 판정
+
+**QFieldCloud 조직(Organizations)에서 admin 역할인 계정**(조직 소유자 포함)만 관리자입니다(2026-12-18, 전에는 환경변수 `ADMIN_USERNAMES` 목록).
+로그인 서버(`sj-lab-authserver`)가 로그인할 때 QFieldCloud 에 직접 확인해 출입증에 담고, 이 서비스는 `GET /auth/me` 의 `qfc_org_admin` 만 봅니다.
+그래서 이 서비스에는 계정 목록 설정이 없고, 역할을 바꾸면 **다시 로그인한 뒤** 반영됩니다. 그 밖의 계정은 `403 FORBIDDEN` 입니다.
+
 ## 환경변수
 
 | 변수 | 필수 | 설명 |
 |---|---|---|
-| `ADMIN_USERNAMES` | **관리자 접근 시 필수** | 관리자 허용 계정 목록(쉼표 구분). 비어 있으면 데이터 API 접근 차단(`403 ADMIN_NOT_CONFIGURED`) |
 | `ADMIN_DB_URL` | 선택 | PostgreSQL JDBC URL (없어도 기동하며 서비스 상태판은 동작) |
 | `ADMIN_DB_USERNAME` | 선택 | DB 계정 (운영은 `openapi-db-credentials` Secret 공유) |
 | `ADMIN_DB_PASSWORD` | 선택 | DB 비밀번호 |
@@ -40,7 +45,6 @@ SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
 .\mvnw.cmd clean package
 
 # 로컬 실행 (Eureka localhost:8761 등록, 포트 8130)
-$env:ADMIN_USERNAMES = "본인계정"
 java -jar target\sj-lab-admin.jar --spring.profiles.active=local --server.port=8130
 ```
 

@@ -27,10 +27,8 @@ admin:
     # 로그인 서버 주소. 서비스 이름이면 Eureka(LoadBalanced), 호스트:포트면 직접 호출한다.
     base-url: ${ADMIN_AUTH_BASE_URL:http://SJ-LAB-AUTHSERVER}
 
-  access:
-    # 관리자 페이지 접근 허용 계정 목록(쉼표 구분). 예: ADMIN_USERNAMES=admin,sjlee
-    # public 저장소이므로 기본값은 비워 둔다 — 비어 있으면 데이터 API 는 403(ADMIN_NOT_CONFIGURED)으로 차단한다.
-    usernames: ${ADMIN_USERNAMES:}
+  # 관리자 판정은 설정이 아니라 로그인 서버의 /auth/me 응답(qfc_org_admin)으로 한다 —
+  # QFieldCloud 조직에서 admin 역할인 계정만 관리자다(2026-12-18, 전에는 ADMIN_USERNAMES 목록).
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
