@@ -21,7 +21,7 @@ SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
 | `GET /admin/members` | 로그인 | `member` 스키마 기준 회원 활동 요약 및 최근 활동 내역 |
 | `GET /admin/openapi?days=14` | 로그인 | `api` 스키마 기준 API 키 · 일별 호출량 · API별 응답시간/오류율 |
 | `GET /admin/batches` | 로그인 | `estate` · `map` · `qfield` 수집 표별 건수 및 최근 적재 시각 |
-| `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 (열람 · 방문자 · 사이트별 · 폰 비율 · 로그인 화면 본 수) |
+| `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 (접속 · 방문자 · 사이트별. 폰 비율 · 로그인 화면 본 수 값도 오지만 화면은 쓰지 않음) |
 | `POST /admin/visits` | 선택 | 사이트를 열 때 화면이 보내는 접속 기록. 로그인 화면만 출입증 없이 받고 늘 204 |
 
 ## 관리자 판정
