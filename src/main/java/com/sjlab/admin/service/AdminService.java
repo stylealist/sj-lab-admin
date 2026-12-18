@@ -96,6 +96,7 @@ public class AdminService {
         Map<String, Object> members = getMembersSummary();
         Map<String, Object> openapi = getOpenApiUsage(14);
         Map<String, Object> batches = getBatchStatuses(refresh);
+        Map<String, Object> visits = getVisits(7);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("checked_at", KST_FMT.format(Instant.now()));
@@ -106,6 +107,66 @@ public class AdminService {
         result.put("openapi_ready", openapi.get("ready"));
         result.put("batches", batches.get("summary"));
         result.put("batches_ready", batches.get("ready"));
+        result.put("visits", visits.get("summary"));
+        result.put("visits_ready", visits.get("ready"));
+        return result;
+    }
+
+    private static final Map<String, String> SITE_LABELS = Map.of(
+            "hub", "허브",
+            "map", "시설물 관리(지도)",
+            "estate", "임장 노트",
+            "openapi", "API 센터",
+            "admin", "관리자 페이지",
+            "login", "로그인 화면");
+
+    /** 사이트 접속 현황 (stats.site_visit). 계정 · IP 는 표에 없으므로 둘러보기에서도 가릴 것이 없다. */
+    public Map<String, Object> getVisits(int rawDays) {
+        int days = Math.max(1, Math.min(90, rawDays));
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        if (mapper == null) {
+            return notConfiguredSection("DB 접속 정보(ADMIN_DB_URL)가 설정되지 않았습니다.");
+        }
+        if (!isAccessible(mapper, "stats.site_visit")) {
+            Map<String, Object> empty = notConfiguredSection(
+                    "접속 기록 표(stats.site_visit)가 없거나 조회 권한이 없습니다. sj-lab/db/stats/stats_site_visit.sql 을 실행하면 쌓이기 시작합니다.");
+            empty.put("reason", "TABLE_MISSING");
+            return empty;
+        }
+
+        Map<String, Object> raw = safeMap(() -> mapper.selectVisitSummary(days));
+        long periodViews = num(raw.get("period_views"));
+        long mobileViews = num(raw.get("period_mobile_views"));
+        double mobileRate = periodViews > 0 ? Math.round((mobileViews * 1000.0) / periodViews) / 10.0 : 0.0;
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("days", days);
+        summary.put("today_views", num(raw.get("today_views")));
+        summary.put("today_visitors", num(raw.get("today_visitors")));
+        summary.put("today_login_views", num(raw.get("today_login_views")));
+        summary.put("period_views", periodViews);
+        summary.put("period_visitor_days", num(raw.get("period_visitor_days")));
+        summary.put("period_mobile_views", mobileViews);
+        summary.put("period_desktop_views", Math.max(0, periodViews - mobileViews));
+        summary.put("mobile_rate", mobileRate);
+        summary.put("period_login_views", num(raw.get("period_login_views")));
+        summary.put("period_login_visitor_days", num(raw.get("period_login_visitor_days")));
+        summary.put("first_date", strOrNull(raw.get("first_date")));
+
+        List<Map<String, Object>> bySite = new ArrayList<>();
+        for (Map<String, Object> row : safeList(() -> mapper.selectVisitBySite(days))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("label", SITE_LABELS.getOrDefault(str(row.get("site")), str(row.get("site"))));
+            bySite.add(copy);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ready", true);
+        result.put("days", days);
+        result.put("checked_at", KST_FMT.format(Instant.now()));
+        result.put("summary", summary);
+        result.put("daily", safeList(() -> mapper.selectVisitDaily(days)));
+        result.put("by_site", bySite);
         return result;
     }
 

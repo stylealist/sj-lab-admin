@@ -297,4 +297,64 @@
     <select id="selectQfieldFacilityCount" resultType="java.lang.Long">
         select count(*)::bigint from qfield.facility_total_view
     </select>
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         사이트 접속 현황 (stats.site_visit) — 2026-12-18
+         visitor_key 는 날마다 바뀌는 익명 값이라 "방문자" 는 하루 단위로만 센다.
+         기간 방문자는 (날짜, visitor_key) 쌍의 수 = 일별 방문자 합이다.
+         로그인 화면(site='login')은 열람 · 방문자에서 빼고 따로 센다.
+         ═══════════════════════════════════════════════════════════════════════ -->
+
+    <select id="selectVisitSummary" resultType="map">
+        with base as (
+            select * from stats.site_visit
+            where visit_date >= (now() at time zone 'Asia/Seoul')::date - (#{days} - 1)
+        ), today as (
+            select * from base where visit_date = (now() at time zone 'Asia/Seoul')::date
+        )
+        select
+            (select count(*) from today where site != 'login')::bigint as today_views,
+            (select count(distinct visitor_key) from today where site != 'login')::bigint as today_visitors,
+            (select count(*) from today where site = 'login')::bigint as today_login_views,
+            (select count(*) from base where site != 'login')::bigint as period_views,
+            (select count(distinct (visit_date, visitor_key)) from base where site != 'login')::bigint as period_visitor_days,
+            (select count(*) from base where site != 'login' and is_mobile)::bigint as period_mobile_views,
+            (select count(*) from base where site = 'login')::bigint as period_login_views,
+            (select count(distinct (visit_date, visitor_key)) from base where site = 'login')::bigint as period_login_visitor_days,
+            (select to_char(min(visit_date), 'YYYY-MM-DD') from stats.site_visit) as first_date
+    </select>
+
+    <select id="selectVisitDaily" resultType="map">
+        select to_char(d.day, 'YYYY-MM-DD') as visit_date,
+               coalesce(v.views, 0)::bigint as views,
+               coalesce(v.visitors, 0)::bigint as visitors,
+               coalesce(v.mobile_views, 0)::bigint as mobile_views,
+               coalesce(v.login_views, 0)::bigint as login_views
+        from generate_series(
+                 (now() at time zone 'Asia/Seoul')::date - (#{days} - 1),
+                 (now() at time zone 'Asia/Seoul')::date,
+                 interval '1 day') as d(day)
+        left join (
+            select visit_date,
+                   count(*) filter (where site != 'login') as views,
+                   count(distinct visitor_key) filter (where site != 'login') as visitors,
+                   count(*) filter (where site != 'login' and is_mobile) as mobile_views,
+                   count(*) filter (where site = 'login') as login_views
+            from stats.site_visit
+            where visit_date >= (now() at time zone 'Asia/Seoul')::date - (#{days} - 1)
+            group by visit_date
+        ) v on v.visit_date = d.day::date
+        order by d.day
+    </select>
+
+    <select id="selectVisitBySite" resultType="map">
+        select site,
+               count(*)::bigint as views,
+               count(distinct (visit_date, visitor_key))::bigint as visitor_days,
+               count(*) filter (where is_mobile)::bigint as mobile_views,
+               to_char(max(visited_at) at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from stats.site_visit
+        where visit_date >= (now() at time zone 'Asia/Seoul')::date - (#{days} - 1)
+        group by site
+        order by views desc
+    </select>
 </mapper>

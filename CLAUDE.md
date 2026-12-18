@@ -31,6 +31,10 @@ mvnw.cmd test                                                 # 스모크 + 권�
 ## 반드시 지킬 것
 
 - **조회 전용입니다.** `AdminDataSourceConfig` 가 커넥션을 `readOnly=true` 로 엽니다. 쓰기 기능을 넣기 전에는 반드시 사용자 확인을 받을 것.
+  - **예외는 접속 기록 하나다**(2026-12-18 사용자 확인: "관리자 서버에 접속 기록만 쓰기 허용"). `VisitRecorder` 가 같은 접속 정보로 **작은 쓰기 전용 풀**(`admin-visit-pool`, 최대 2)을 따로 열어 `stats.site_visit` 에 **INSERT 만** 한다. 조회 풀은 그대로 읽기 전용이다. 이 풀로 다른 표에 쓰지 말 것.
+  - **계정 · IP 를 저장하지 않는다.** `visitor_key` 는 "그날만 쓰는 무작위 값(메모리) + 계정(로그인 화면은 IP)" 의 SHA-256 이다. 무작위 값을 DB 나 설정에 두지 말 것 — 두면 계정 후보를 넣어 거꾸로 찾을 수 있다. 서버가 하루 중간에 재시작하면 그날 방문자가 조금 늘 수 있다(받아들인 한계).
+  - `POST /admin/visits` 는 **결과와 상관없이 늘 204** 다. 표가 없거나 DB 가 멈춰도 화면은 오류를 보지 않는다. 로그인 화면(`site=login`)만 출입증 없이 받고, 같은 방문자 1분 30건을 넘으면 버린다.
+  - 표 생성은 `sj-lab/db/stats/stats_site_visit.sql`(실행은 DB 담당자). 표가 없으면 기록은 조용히 버려지고 `GET /admin/visits` 가 `ready:false` · `reason:TABLE_MISSING` 이다. 60초마다 다시 보므로 재기동 없이 켜진다.
 - **관리자는 QFieldCloud 조직(Organizations)에서 admin 역할인 계정입니다**(2026-12-18 사용자 지정, 조직 소유자 포함).
   - 판정 값은 로그인 서버가 로그인할 때 확인해 JWT 에 담은 `qfc_org_admin` 이고, `AuthClient` 가 `GET /auth/me` 로 받아 온다(60초 캐시). **이 서비스에 계정 목록 설정을 다시 만들지 말 것** — 전에는 `ADMIN_USERNAMES`(쿠버네티스 Secret `admin-credentials`)였는데 사용자가 "쿠버에서 설정하는 게 아니라 QFieldCloud 권한으로" 바꾸라고 했다.
   - 값이 없으면(로그인 서버가 옛 판 · 바뀌기 전에 받은 출입증) **관리자 아님**으로 읽는다. 문을 여는 쪽으로 넘겨짚지 않는다. 그래서 배포는 로그인 서버가 먼저다.
@@ -61,6 +65,8 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
 | `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시) |
+| `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 — 오늘 · 기간 열람과 방문자, 일별 추세, 사이트별, 폰 비율, 로그인 화면 본 수 |
+| `POST /admin/visits` | 선택 | 접속 기록 한 건(`{site, path, mobile}`). login 만 출입증 없이, 늘 204 |
 
 데이터 API 는 관리자에게는 전부, 그 밖의 로그인 계정에게는 가린 응답(`masked: true`)을 준다. `refresh=true` 는 관리자만 먹는다.
 

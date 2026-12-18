@@ -5,10 +5,15 @@ import com.sjlab.admin.auth.AuthClient;
 import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.TourMasker;
+import com.sjlab.admin.service.VisitRecorder;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,14 +39,66 @@ public class AdminController {
     private final AdminService adminService;
     private final AuthClient authClient;
     private final AdminAccessGuard adminAccessGuard;
+    private final VisitRecorder visitRecorder;
 
     public AdminController(
             AdminService adminService,
             AuthClient authClient,
-            AdminAccessGuard adminAccessGuard) {
+            AdminAccessGuard adminAccessGuard,
+            VisitRecorder visitRecorder) {
         this.adminService = adminService;
         this.authClient = authClient;
         this.adminAccessGuard = adminAccessGuard;
+        this.visitRecorder = visitRecorder;
+    }
+
+    /**
+     * 사이트를 열 때 화면이 한 번 보내는 접속 기록(2026-12-18).
+     *
+     * <p>본문: {@code {"site": "hub|map|estate|openapi|admin|login", "path": "/estate/", "mobile": false}}.
+     * 로그인 화면(login)만 출입증 없이 받고, 나머지는 출입증이 맞을 때만 센다.
+     * <b>결과와 상관없이 늘 204</b>다 — 기록은 부가 기능이라 화면이 오류를 볼 일이 없어야 한다.
+     */
+    @PostMapping("/visits")
+    public ResponseEntity<Void> recordVisit(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        if (body != null) {
+            String site = body.get("site") instanceof String s ? s : null;
+            String path = body.get("path") instanceof String p ? p : null;
+            boolean mobile = Boolean.TRUE.equals(body.get("mobile"));
+            String username = null;
+            if (site != null && !VisitRecorder.LOGIN_SITE.equals(site)
+                    && authorization != null && !authorization.isBlank()) {
+                try {
+                    username = authClient.requireUser(authorization).username();
+                } catch (RuntimeException e) {
+                    username = null; // 출입증이 틀리면 세지 않는다
+                }
+            }
+            visitRecorder.record(site, path, mobile, username, clientIp(request));
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 사이트 접속 현황. 계정 · IP 는 저장하지 않으므로 둘러보기에서도 같은 값이다(표시만 붙인다). */
+    @GetMapping("/visits")
+    public Map<String, Object> visits(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "days", defaultValue = "14") int days) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = adminService.getVisits(days);
+        return admin ? data : TourMasker.markOnly(data);
+    }
+
+    /** 로그인 화면 방문자를 가르는 데만 쓴다(저장하지 않는다). 게이트웨이 · ingress 가 붙인 X-Forwarded-For 의 첫 값. */
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 
     @GetMapping("/status")

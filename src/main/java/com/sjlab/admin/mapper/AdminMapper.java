@@ -63,4 +63,11 @@ public interface AdminMapper {
     Map<String, Object> selectMapTableBatchStats(@Param("kind") String kind);
 
     Long selectQfieldFacilityCount();
+
+    // ── 사이트 접속 현황 (stats 스키마) ─────────────────────────────────────
+    Map<String, Object> selectVisitSummary(@Param("days") int days);
+
+    List<Map<String, Object>> selectVisitDaily(@Param("days") int days);
+
+    List<Map<String, Object>> selectVisitBySite(@Param("days") int days);
 }
