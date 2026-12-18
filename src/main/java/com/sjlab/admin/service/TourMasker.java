@@ -1,0 +1,148 @@
+package com.sjlab.admin.service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 둘러보기 모드(관리자가 아닌 로그인 계정) 응답에서 개인정보·내부 정보를 가린다(2026-12-18 사용자 지정).
+ *
+ * <p>포트폴리오로 공개하는 화면이라 숫자·차트·상태는 그대로 보여 주고, 사람을 알아볼 수 있는 값과
+ * 내부 주소만 가린다. <b>원본 맵(캐시에 들어 있는 값)을 고치지 않고 복사본을 만들어</b> 가린다 —
+ * 캐시를 고치면 관리자에게도 가린 값이 나간다.
+ *
+ * <ul>
+ *   <li>아이디 → 응답 안에서 순서대로 붙인 "회원 01" 같은 이름(같은 응답 안에서는 같은 사람이 같은 이름).
+ *       아이디를 해시하지 않는 까닭은 아이디 후보를 넣어 보면 거꾸로 찾을 수 있어서다.</li>
+ *   <li>단지 이름·동 이름(누가 어디에 관심 있는지) → "(가림)"</li>
+ *   <li>API 키 앞자리 · 키 이름 → 가림</li>
+ *   <li>서비스 인스턴스의 내부 주소·포트 → 가림</li>
+ * </ul>
+ */
+public final class TourMasker {
+
+    public static final String HIDDEN = "(가림)";
+
+    private TourMasker() {
+    }
+
+    /** 회원 현황: 아이디·관심 단지·동 이름을 가린다. 건수와 시각은 그대로 둔다. */
+    public static Map<String, Object> members(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        Pseudonyms names = new Pseudonyms("회원");
+
+        List<Map<String, Object>> users = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("users"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("username", names.of(row.get("username")));
+            users.add(copy);
+        }
+        if (source.containsKey("users")) {
+            result.put("users", users);
+        }
+
+        List<Map<String, Object>> activities = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("recent_activities"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("username", names.of(row.get("username")));
+            copy.put("target_name", HIDDEN);
+            // 관심 단지의 동 이름은 지역을 드러낸다. 임장·계획의 날짜·상태는 그대로 둔다.
+            if ("FAVORITE".equals(String.valueOf(row.get("activity_type")))) {
+                copy.put("sub_info", "");
+            }
+            activities.add(copy);
+        }
+        if (source.containsKey("recent_activities")) {
+            result.put("recent_activities", activities);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
+    /** API 사용량: 키 주인·키 앞자리·키 이름을 가린다. 호출 수·한도·상태는 그대로 둔다. */
+    public static Map<String, Object> openApi(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        Pseudonyms names = new Pseudonyms("회원");
+        List<Map<String, Object>> keys = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("keys"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("owner_username", names.of(row.get("owner_username")));
+            copy.put("key_prefix", "****");
+            Object label = row.get("label");
+            copy.put("label", label == null || String.valueOf(label).isBlank() ? label : HIDDEN);
+            keys.add(copy);
+        }
+        if (source.containsKey("keys")) {
+            result.put("keys", keys);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
+    /** 서비스 상태: 인스턴스 내부 주소·포트·인스턴스 ID 를 가린다. 개수·상태·응답 시간은 그대로 둔다. */
+    public static Map<String, Object> services(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("items"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            List<Map<String, Object>> instances = new ArrayList<>();
+            int n = 0;
+            for (Map<String, Object> inst : rows(row.get("instances"))) {
+                Map<String, Object> instCopy = new LinkedHashMap<>(inst);
+                n++;
+                instCopy.put("instance_id", "instance-" + n);
+                instCopy.put("host", "인스턴스 " + n + " · 내부 주소 가림");
+                instCopy.put("port", null);
+                instances.add(instCopy);
+            }
+            if (row.containsKey("instances")) {
+                copy.put("instances", instances);
+            }
+            items.add(copy);
+        }
+        if (source.containsKey("items")) {
+            result.put("items", items);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
+    /** 가릴 것이 없는 응답(종합 · 배치)에도 둘러보기 표시만 붙인다. */
+    public static Map<String, Object> markOnly(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        result.put("masked", true);
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> rows(Object value) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (value instanceof List<?> list) {
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> m) {
+                    out.add((Map<String, Object>) m);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 응답 하나 안에서 같은 아이디에 같은 가명을 붙인다. */
+    static final class Pseudonyms {
+        private final String prefix;
+        private final Map<String, String> assigned = new LinkedHashMap<>();
+
+        Pseudonyms(String prefix) {
+            this.prefix = prefix;
+        }
+
+        String of(Object raw) {
+            if (raw == null || String.valueOf(raw).isBlank()) {
+                return raw == null ? null : "";
+            }
+            return assigned.computeIfAbsent(String.valueOf(raw),
+                    k -> String.format("%s %02d", prefix, assigned.size() + 1));
+        }
+    }
+}

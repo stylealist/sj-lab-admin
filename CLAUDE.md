@@ -34,7 +34,13 @@ mvnw.cmd test                                                 # 스모크 + 권�
 - **관리자는 QFieldCloud 조직(Organizations)에서 admin 역할인 계정입니다**(2026-12-18 사용자 지정, 조직 소유자 포함).
   - 판정 값은 로그인 서버가 로그인할 때 확인해 JWT 에 담은 `qfc_org_admin` 이고, `AuthClient` 가 `GET /auth/me` 로 받아 온다(60초 캐시). **이 서비스에 계정 목록 설정을 다시 만들지 말 것** — 전에는 `ADMIN_USERNAMES`(쿠버네티스 Secret `admin-credentials`)였는데 사용자가 "쿠버에서 설정하는 게 아니라 QFieldCloud 권한으로" 바꾸라고 했다.
   - 값이 없으면(로그인 서버가 옛 판 · 바뀌기 전에 받은 출입증) **관리자 아님**으로 읽는다. 문을 여는 쪽으로 넘겨짚지 않는다. 그래서 배포는 로그인 서버가 먼저다.
-  - 관리자가 아닌 로그인 계정은 `403 FORBIDDEN`. 메시지에 "다시 로그인" 안내가 들어 있다(역할은 로그인할 때 정해진다).
+  - **관리자가 아닌 로그인 계정은 둘러보기 모드다**(2026-12-18 사용자 지정: "관리자 페이지라 보여주면 안 되긴 하는데 포트폴리오라서 볼 수 있긴 해야"). 데이터 API 가 403 이 아니라 **가린 응답**(`masked: true`)을 준다 — `TourMasker` 가 회원 아이디를 "회원 01" 꼴로, 활동 대상 단지 · 관심 단지의 동 이름 · API 키 앞자리 · 키 이름 · 서비스 내부 주소를 가린다. 숫자 · 차트 · 상태는 그대로다.
+    - **가리기는 서버에서 한다.** 화면에서만 가리면 API 를 직접 부를 때 원본이 나간다.
+    - **원본 맵을 고치지 말고 복사본을 가린다.** 서비스 상태 · 배치는 캐시를 돌려주므로, 캐시를 고치면 관리자에게도 가린 값이 나간다(`TourMaskerTest` 가 확인한다).
+    - **아이디를 해시하지 않는다.** 아이디 후보를 넣어 보면 거꾸로 찾을 수 있다 — 응답 안에서 순서대로 붙이는 가명이다.
+    - **새로 고침(`refresh=true`)은 관리자만 한다.** 둘러보기에서는 무시하고 캐시를 준다(서비스 점검 · 수집 현황 계산을 남이 다시 돌리지 않게).
+    - **새 응답 항목을 더할 때 사람 · 지역 · 키 · 주소가 들어가면 `TourMasker` 에도 함께 넣을 것.** 빠뜨리면 그대로 공개된다.
+  - 로그인하지 않으면 `401`. `GET /admin/me` 의 `view_mode` 가 `admin`/`tour` 로 어느 쪽인지 알린다.
   - `GET /admin/status` 는 Jenkins Verify 용으로 인증 없이 200 응답하되, 관리자 계정명 등 민감 정보는 절대 포함하지 않는다(판정 기준 `admin_source` 만 알린다).
 - **DB 접속 정보가 없어도 서비스는 떠야 합니다.** `DataSourceAutoConfiguration` 을 제외해 `ADMIN_DB_URL` 이 비어 있어도 기동되고 `/admin/status` 와 `/admin/services` 가 동작한다.
 - **표가 없거나 권한이 없어도 502 로 무너지지 않습니다.** `to_regclass` 로 표 존재 여부를 먼저 본 뒤 `has_table_privilege(current_user, ..., 'SELECT')` 를 확인한다(없는 표에 바로 `has_table_privilege` 를 부르면 오류).
@@ -49,12 +55,14 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | 경로 | 인증 | 설명 |
 |---|---|---|
 | `GET /admin/status` | 없음 | 서비스 가동·DB 준비·관리자 판정 기준(`admin_source`) (Verify 용) |
-| `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`, `admin_source`) |
-| `GET /admin/overview?refresh=` | 관리자 | 서비스 · 회원 · OpenAPI · 배치 핵심 요약 |
-| `GET /admin/services?refresh=` | 관리자 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시) |
-| `GET /admin/members` | 관리자 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건 |
-| `GET /admin/openapi?days=14` | 관리자 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록 |
-| `GET /admin/batches?refresh=` | 관리자 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시) |
+| `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`, `view_mode`, `admin_source`) |
+| `GET /admin/overview?refresh=` | 로그인 | 서비스 · 회원 · OpenAPI · 배치 핵심 요약 |
+| `GET /admin/services?refresh=` | 로그인 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시). 둘러보기는 내부 주소 가림 |
+| `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
+| `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
+| `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시) |
+
+데이터 API 는 관리자에게는 전부, 그 밖의 로그인 계정에게는 가린 응답(`masked: true`)을 준다. `refresh=true` 는 관리자만 먹는다.
 
 ## README 유지 규칙
 
