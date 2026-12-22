@@ -5,6 +5,8 @@ import com.sjlab.admin.auth.AuthClient;
 import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
+import com.sjlab.admin.service.KeyPolicyService;
+import com.sjlab.admin.service.NoticeService;
 import com.sjlab.admin.service.TourMasker;
 import com.sjlab.admin.service.VisitRecorder;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,10 +14,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,18 +51,24 @@ public class AdminController {
     private final AuthClient authClient;
     private final AdminAccessGuard adminAccessGuard;
     private final VisitRecorder visitRecorder;
+    private final NoticeService noticeService;
+    private final KeyPolicyService keyPolicyService;
 
     public AdminController(
             AdminService adminService,
             DataBrowseService dataBrowseService,
             AuthClient authClient,
             AdminAccessGuard adminAccessGuard,
-            VisitRecorder visitRecorder) {
+            VisitRecorder visitRecorder,
+            NoticeService noticeService,
+            KeyPolicyService keyPolicyService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
         this.adminAccessGuard = adminAccessGuard;
         this.visitRecorder = visitRecorder;
+        this.noticeService = noticeService;
+        this.keyPolicyService = keyPolicyService;
     }
 
     /**
@@ -183,8 +196,94 @@ public class AdminController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestParam(name = "days", defaultValue = "14") int days) {
         boolean admin = isAdmin(authorization);
-        Map<String, Object> data = adminService.getOpenApiUsage(days);
+        Map<String, Object> data = withPolicies(adminService.getOpenApiUsage(days));
         return admin ? data : TourMasker.openApi(data);
+    }
+
+    /**
+     * 키 목록 줄에 계정별 정지 · 한도를 붙인다(2026-12-22). 대시보드가 담아 두는 값은 건드리지 않게 복사본에 붙인다.
+     * 정책 표가 없으면 {@code policy_ready:false} 만 알리고 목록은 그대로다(화면이 관리 버튼을 숨긴다).
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> withPolicies(Map<String, Object> source) {
+        Map<String, Object> data = new LinkedHashMap<>(source);
+        boolean ready = keyPolicyService.isReady();
+        data.put("policy_ready", ready);
+        if (ready && source.get("keys") instanceof List<?> list) {
+            List<Map<String, Object>> keys = new ArrayList<>();
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> m) {
+                    keys.add(new LinkedHashMap<>((Map<String, Object>) m));
+                }
+            }
+            Map<String, Map<String, Object>> policies = keyPolicyService.listPolicies();
+            KeyPolicyService.merge(keys, policies);
+            data.put("keys", keys);
+            data.put("suspended_owners",
+                    policies.values().stream().filter(p -> Boolean.TRUE.equals(p.get("suspended"))).count());
+        }
+        return data;
+    }
+
+    /**
+     * OpenAPI 계정 정지 · 하루 한도 바꾸기(2026-12-22). 관리자만.
+     * 본문: {@code {"owner_username", "daily_quota": 숫자|null, "suspended": bool, "reason"}}.
+     * 공개 API 서버가 호출마다 이 값을 읽으므로 바로 적용된다.
+     */
+    @PutMapping("/openapi/policy")
+    public Map<String, Object> updateOpenApiPolicy(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestBody(required = false) Map<String, Object> body) {
+        AuthUser user = requireAdmin(authorization);
+        return keyPolicyService.apply(body, user.username());
+    }
+
+    /** 공지 목록(관리자 페이지). 둘러보기는 쓴 사람을 가린다. */
+    @GetMapping("/notices")
+    public Map<String, Object> notices(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = noticeService.listForAdmin();
+        return admin ? data : TourMasker.notices(data);
+    }
+
+    @PostMapping("/notices")
+    public ResponseEntity<Map<String, Object>> createNotice(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestBody(required = false) Map<String, Object> body) {
+        AuthUser user = requireAdmin(authorization);
+        return ResponseEntity.status(201).body(noticeService.create(body, user.username()));
+    }
+
+    @PutMapping("/notices/{noticeId}")
+    public Map<String, Object> updateNotice(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable("noticeId") long noticeId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        AuthUser user = requireAdmin(authorization);
+        return noticeService.update(noticeId, body, user.username());
+    }
+
+    /** 내리기 — 지우지 않고 use_yn 만 바꾼다. */
+    @DeleteMapping("/notices/{noticeId}")
+    public ResponseEntity<Void> takeDownNotice(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @PathVariable("noticeId") long noticeId) {
+        AuthUser user = requireAdmin(authorization);
+        noticeService.takeDown(noticeId, user.username());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 사이트에 띄울 공지(로그인 없이). 다섯 사이트의 로그인 확인 코드가 사이트를 열 때 부른다.
+     * 글 · 종류 · 링크 · 끝 시각만 내보낸다. 표가 없거나 DB 가 멈춰도 빈 목록 200 이다.
+     */
+    @GetMapping("/notices/active")
+    public ResponseEntity<Map<String, Object>> activeNotices(
+            @RequestParam(name = "site", required = false) String site) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(Duration.ofSeconds(30)).cachePublic())
+                .body(Map.of("items", noticeService.active(site)));
     }
 
     @GetMapping("/batches")
@@ -223,6 +322,15 @@ public class AdminController {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = dataBrowseService.listRows(table, page, q, year, month, sggCd, missingCoord);
         return admin ? data : TourMasker.dataRows(data);
+    }
+
+    /** 바꾸는 요청은 관리자만 — 둘러보기 계정은 403. */
+    private AuthUser requireAdmin(String authorization) {
+        AuthUser user = authClient.requireUser(authorization);
+        if (!adminAccessGuard.isAdmin(user)) {
+            throw new ForbiddenException("ADMIN_ONLY", "관리자만 바꿀 수 있습니다. 둘러보기 모드에서는 보기만 됩니다.");
+        }
+        return user;
     }
 
     /** 로그인은 반드시 확인한다(없으면 401). 관리자인지만 돌려준다 — 아니면 둘러보기 응답이다. */

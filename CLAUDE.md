@@ -39,6 +39,15 @@ mvnw.cmd test                                                 # 스모크 + 권�
     - **운영에서 진짜 접속자 IP 가 들어오는지는 첫 기록으로 확인할 것** — ingress 설정에 따라 모든 줄이 노드 · 내부 주소 하나로 찍힐 수 있다. 그때는 ingress 쪽(실제 IP 넘기기) 설정이 필요하다.
   - `POST /admin/visits` 는 **결과와 상관없이 늘 204** 다. 표가 없거나 DB 가 멈춰도 화면은 오류를 보지 않는다. 로그인 화면(`site=login`)만 출입증 없이 받고, 같은 방문자 1분 30건을 넘으면 버린다.
   - 표 생성은 `sj-lab/db/stats/stats_site_visit.sql`(실행은 DB 담당자). 표가 없으면 기록은 조용히 버려지고 `GET /admin/visits` 가 `ready:false` · `reason:TABLE_MISSING` 이다. 60초마다 다시 보므로 재기동 없이 켜진다.
+  - **두 번째 예외는 공지와 OpenAPI 계정 정책이다**(2026-12-22 사용자 요청: "11,12번 먼저 진행해줘" — 후보 11 공지 띄우기 · 12 OpenAPI 키 관리). `ManageStore` 가 **또 하나의 작은 쓰기 풀**(`admin-manage-pool`, 최대 2)을 열고 **새로 만든 표 두 개에만** 쓴다.
+    - `admin.site_notice`(`NoticeService`) — 공지 INSERT · UPDATE. **지우지 않는다**(내리기 = `use_yn='n'`). 표 생성 `sj-lab/db/admin/admin_site_notice.sql`.
+    - `api.openapi_account_policy`(`KeyPolicyService`) — 계정별 하루 한도 · 정지. 기본값으로 되돌릴 때만 그 줄을 DELETE 한다. 표 생성 `sj-lab/db/api/openapi_account_policy.sql`.
+    - **`api.openapi_api_key` 는 건드리지 않는다.** 그 표의 주인은 `sj-lab-openapi` 다. 정책을 키가 아니라 **계정**에 두는 까닭은, 키는 폐기하면 새로 저절로 생기므로 키에 걸어 둔 정지가 폐기 한 번으로 풀리기 때문이다. `sj-lab-openapi` 가 호출마다 이 표를 읽어 403(`API_KEY_SUSPENDED`) · 한도를 정한다.
+    - 쓰기 API 는 **관리자만**이다(`requireAdmin`, 둘러보기는 403 `ADMIN_ONLY`). 공지 작성자 이름은 둘러보기에서 "관리자" 로 가리고(`TourMasker.notices`) 정지 사유도 가린다.
+    - 표 권한은 **권한마다 따로** 확인한다. `has_table_privilege` 에 `'SELECT,INSERT'` 처럼 여러 개를 주면 **하나만 있어도 참**이라 쓰기 권한이 없는데 켜진다. 없으면 60초마다 다시 본다(스크립트 실행 뒤 재기동 없이 켜진다). 그 전에는 목록이 `ready:false` · `reason:TABLE_MISSING`, 쓰기는 503 이다.
+    - 공지 시각은 시간대 없이 오면 **한국 시간**으로 읽고 `timestamptz` 로 담는다(DB 세션 시간대가 UTC 다). 다섯 곳을 모두 고르면 "전체"(`null`)로 담는다. 게시 중인 공지는 한 사이트에 3개까지만 내보낸다.
+    - **`GET /admin/notices/active?site=` 는 출입증 없이 받는다**(다섯 사이트의 로그인 확인 코드가 부른다). 30초 담아 두고 `Cache-Control: public, max-age=30` 이다. 어떤 오류에도 빈 목록을 준다. 공지 때문에 사이트가 멈추면 안 된다.
+    - DB 오류는 이제 502 `DB_FAILED` 로 답하고 서버 로그에 전체 예외를 남긴다(전에는 `QUERY_FAILED`).
 - **관리자는 QFieldCloud 조직(Organizations)에서 admin 역할인 계정입니다**(2026-12-18 사용자 지정, 조직 소유자 포함).
   - 판정 값은 로그인 서버가 로그인할 때 확인해 JWT 에 담은 `qfc_org_admin` 이고, `AuthClient` 가 `GET /auth/me` 로 받아 온다(60초 캐시). **이 서비스에 계정 목록 설정을 다시 만들지 말 것** — 전에는 `ADMIN_USERNAMES`(쿠버네티스 Secret `admin-credentials`)였는데 사용자가 "쿠버에서 설정하는 게 아니라 QFieldCloud 권한으로" 바꾸라고 했다.
   - 값이 없으면(로그인 서버가 옛 판 · 바뀌기 전에 받은 출입증) **관리자 아님**으로 읽는다. 문을 여는 쪽으로 넘겨짚지 않는다. 그래서 배포는 로그인 서버가 먼저다.
@@ -82,6 +91,12 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |
 | `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 — 오늘 · 기간 열람과 방문자, 일별 추세, 사이트별, 폰 비율, 로그인 화면 본 수 |
 | `POST /admin/visits` | 선택 | 접속 기록 한 건(`{site, path, mobile}`). login 만 출입증 없이, 늘 204 |
+| `PUT /admin/openapi/policy` | 관리자 | 계정 하루 한도 · 정지(`{owner_username, daily_quota, suspended, reason}`). 정지 아님 + 한도 비움이면 줄을 지워 기본값으로. `/admin/openapi` 응답의 키 줄에 `effective_quota` · `policy_quota` · `suspended` · `suspend_reason` 과 `policy_ready` 가 붙는다 |
+| `GET /admin/notices` | 로그인 | 공지 목록 최근 100개(`status` = `LIVE`/`SCHEDULED`/`ENDED`/`OFF`). 둘러보기는 작성자 가림 |
+| `POST /admin/notices` | 관리자 | 공지 올리기(`{message, level, sites, link_url, starts_at, ends_at}`), 201 |
+| `PUT /admin/notices/{noticeId}` | 관리자 | 공지 고치기(내린 공지는 다시 올라간다) |
+| `DELETE /admin/notices/{noticeId}` | 관리자 | 공지 내리기(`use_yn='n'`, 지우지 않음), 204 |
+| `GET /admin/notices/active?site=` | 없음 | 지금 게시 중인 공지(사이트별, 최대 3개). 30초 캐시, 오류 때도 빈 목록 |
 
 데이터 API 는 관리자에게는 전부, 그 밖의 로그인 계정에게는 가린 응답(`masked: true`)을 준다. `refresh=true` 는 관리자만 먹는다.
 

@@ -71,6 +71,11 @@ public final class TourMasker {
             copy.put("key_prefix", "****");
             Object label = row.get("label");
             copy.put("label", label == null || String.valueOf(label).isBlank() ? label : HIDDEN);
+            // 정지 사유에는 사람 · 사정이 적힐 수 있다(2026-12-22). 정지 여부와 한도는 그대로 둔다.
+            Object reason = row.get("suspend_reason");
+            if (reason != null && !String.valueOf(reason).isBlank()) {
+                copy.put("suspend_reason", HIDDEN);
+            }
             keys.add(copy);
         }
         if (source.containsKey("keys")) {
@@ -190,6 +195,23 @@ public final class TourMasker {
     };
 
     /** 가릴 것이 없는 응답(종합 · 배치)에도 둘러보기 표시만 붙인다. */
+    /** 공지 목록: 글 · 기간 · 상태는 그대로(사이트에 공개되는 값이다), 쓴 사람 · 고친 사람만 가린다(2026-12-22). */
+    public static Map<String, Object> notices(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("items"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("created_by", row.get("created_by") == null ? null : "관리자");
+            copy.put("updated_by", row.get("updated_by") == null ? null : "관리자");
+            items.add(copy);
+        }
+        if (source.containsKey("items")) {
+            result.put("items", items);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
     public static Map<String, Object> markOnly(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>(source);
         result.put("masked", true);

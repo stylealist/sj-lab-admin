@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.sjlab.admin.service.NoticeService;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -43,6 +45,18 @@ public class AdminExceptionHandler {
     @ExceptionHandler(AdminController.NotReadyException.class)
     public ResponseEntity<Map<String, Object>> handleNotReady(AdminController.NotReadyException e) {
         return body(HttpStatus.SERVICE_UNAVAILABLE, e.code, e.getMessage());
+    }
+
+    @ExceptionHandler(NoticeService.NotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFound(NoticeService.NotFoundException e) {
+        return body(HttpStatus.NOT_FOUND, e.code, e.getMessage());
+    }
+
+    /** 공지 · 키 정책 저장이 DB 에서 막힌 경우(권한 · 제약). 아래 Exception 처리의 "조회 실패" 로 보이지 않게 따로 둔다. */
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<Map<String, Object>> handleDataAccess(DataAccessException e) {
+        log.error("관리자 DB 작업 실패", e);
+        return body(HttpStatus.BAD_GATEWAY, "DB_FAILED", "DB 작업에 실패했습니다: " + e.getClass().getSimpleName());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
