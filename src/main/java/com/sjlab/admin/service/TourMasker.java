@@ -157,6 +157,38 @@ public final class TourMasker {
         return HIDDEN;
     }
 
+    /**
+     * 데이터 관리 줄: 단지 · 시설명, 주소, 좌표, 전화를 가린다.
+     * 금액 · 좌표 상태 · 건수는 그대로 둔다. 원본 맵은 고치지 않는다.
+     */
+    public static Map<String, Object> dataRows(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        List<Map<String, Object>> maskedRows = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("rows"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            for (String key : HIDE_IN_DATA) {
+                if (copy.containsKey(key) && copy.get(key) != null && !String.valueOf(copy.get(key)).isBlank()) {
+                    copy.put(key, HIDDEN);
+                }
+            }
+            maskedRows.add(copy);
+        }
+        if (source.containsKey("rows")) {
+            result.put("rows", maskedRows);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
+    private static final String[] HIDE_IN_DATA = {
+            "apt_nm", "offi_nm", "umd_nm", "jibun", "road_nm", "road_addr", "sgg_nm",
+            "school_nm", "park_nm", "library_nm", "market_nm", "daycare_nm",
+            "fclty_nm", "adres", "rn_adres", "duty_name", "duty_addr", "duty_tel1",
+            "cctv_name", "stop_name", "city_name", "lnmadr", "rdnmadr", "signgu_nm",
+            "lon", "lat", "coordx", "coordy", "wgs84_lon", "wgs84_lat", "x", "y",
+            "phone_number", "telno", "project_name", "owner", "pnu"
+    };
+
     /** 가릴 것이 없는 응답(종합 · 배치)에도 둘러보기 표시만 붙인다. */
     public static Map<String, Object> markOnly(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>(source);

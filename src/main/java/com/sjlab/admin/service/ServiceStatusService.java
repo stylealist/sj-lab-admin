@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cloud.client.ServiceInstance;
@@ -46,25 +47,22 @@ public class ServiceStatusService {
     private final ObjectProvider<DiscoveryClient> discoveryClientProvider;
     private final RestTemplate directRestTemplate;
 
-    private volatile Map<String, Object> cachedSnapshot;
-    private volatile long cachedAt;
+    /** 만료돼도 5분 안이면 담아 둔 값을 먼저 주고 뒤에서 다시 점검한다(2026-12-22). */
+    private final StaleCache<Map<String, Object>> cache =
+            new StaleCache<>("서비스 상태", CACHE_TTL_MS, 5 * 60_000L);
+    private final Executor refreshExecutor;
 
     public ServiceStatusService(
             ObjectProvider<DiscoveryClient> discoveryClientProvider,
-            @Qualifier("directRestTemplate") RestTemplate directRestTemplate) {
+            @Qualifier("directRestTemplate") RestTemplate directRestTemplate,
+            @Qualifier("adminRefreshExecutor") Executor refreshExecutor) {
+        this.refreshExecutor = refreshExecutor;
         this.discoveryClientProvider = discoveryClientProvider;
         this.directRestTemplate = directRestTemplate;
     }
 
     public Map<String, Object> getServiceStatuses(boolean refresh) {
-        long now = System.currentTimeMillis();
-        if (!refresh && cachedSnapshot != null && (now - cachedAt) < CACHE_TTL_MS) {
-            return cachedSnapshot;
-        }
-        Map<String, Object> fresh = collectStatuses();
-        cachedSnapshot = fresh;
-        cachedAt = System.currentTimeMillis();
-        return fresh;
+        return cache.get(refresh, this::collectStatuses, refreshExecutor);
     }
 
     private Map<String, Object> collectStatuses() {

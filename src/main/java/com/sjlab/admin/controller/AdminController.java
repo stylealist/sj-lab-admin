@@ -4,6 +4,7 @@ import com.sjlab.admin.auth.AdminAccessGuard;
 import com.sjlab.admin.auth.AuthClient;
 import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
+import com.sjlab.admin.service.DataBrowseService;
 import com.sjlab.admin.service.TourMasker;
 import com.sjlab.admin.service.VisitRecorder;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,16 +40,19 @@ public class AdminController {
     public static final String VIEW_TOUR = "tour";
 
     private final AdminService adminService;
+    private final DataBrowseService dataBrowseService;
     private final AuthClient authClient;
     private final AdminAccessGuard adminAccessGuard;
     private final VisitRecorder visitRecorder;
 
     public AdminController(
             AdminService adminService,
+            DataBrowseService dataBrowseService,
             AuthClient authClient,
             AdminAccessGuard adminAccessGuard,
             VisitRecorder visitRecorder) {
         this.adminService = adminService;
+        this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
         this.adminAccessGuard = adminAccessGuard;
         this.visitRecorder = visitRecorder;
@@ -192,6 +196,35 @@ public class AdminController {
         return admin ? data : TourMasker.markOnly(data);
     }
 
+    /** 데이터 관리: 열 수 있는 표 목록. 줄을 고치거나 지우지 않는다. */
+    @GetMapping("/data/tables")
+    public Map<String, Object> dataTables(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = dataBrowseService.listTables();
+        return admin ? data : TourMasker.markOnly(data);
+    }
+
+    /**
+     * 데이터 관리: 고른 표의 줄. 한 쪽에 50줄.
+     * 실거래 표는 year · month · sgg_cd 가 있어야 읽는다. 단지 표는 missing_coord=true 이면 좌표 없는 줄만 본다.
+     * 둘러보기는 이름 · 주소 · 좌표 · 전화를 가린다.
+     */
+    @GetMapping("/data/rows")
+    public Map<String, Object> dataRows(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "table") String table,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "q", required = false) String q,
+            @RequestParam(name = "year", required = false) Integer year,
+            @RequestParam(name = "month", required = false) Integer month,
+            @RequestParam(name = "sgg_cd", required = false) String sggCd,
+            @RequestParam(name = "missing_coord", defaultValue = "false") boolean missingCoord) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = dataBrowseService.listRows(table, page, q, year, month, sggCd, missingCoord);
+        return admin ? data : TourMasker.dataRows(data);
+    }
+
     /** 로그인은 반드시 확인한다(없으면 401). 관리자인지만 돌려준다 — 아니면 둘러보기 응답이다. */
     private boolean isAdmin(String authorization) {
         AuthUser user = authClient.requireUser(authorization);
@@ -211,6 +244,15 @@ public class AdminController {
         public final String code;
 
         public ForbiddenException(String code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    public static class BadRequestException extends RuntimeException {
+        public final String code;
+
+        public BadRequestException(String code, String message) {
             super(message);
             this.code = code;
         }

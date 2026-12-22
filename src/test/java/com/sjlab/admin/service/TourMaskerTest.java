@@ -100,4 +100,25 @@ class TourMaskerTest {
         assertEquals("alice", ((List<Map<String, Object>>) src.get("people")).get(0).get("username"));
         assertTrue(Boolean.TRUE.equals(out.get("masked")));
     }
+
+    @Test
+    void dataRowsHideNamesAddressesAndCoordinates() {
+        Map<String, Object> src = row(
+                "rows", List.of(row(
+                        "apt_nm", "은마",
+                        "jibun", "316",
+                        "lon", 127.06,
+                        "deal_amount", 150000,
+                        "geocode_status", "OK")));
+        Map<String, Object> out = TourMasker.dataRows(src);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> masked =
+                (List<Map<String, Object>>) out.get("rows");
+        assertEquals(TourMasker.HIDDEN, masked.get(0).get("apt_nm"));
+        assertEquals(TourMasker.HIDDEN, masked.get(0).get("jibun"));
+        assertEquals(TourMasker.HIDDEN, masked.get(0).get("lon"));
+        assertEquals(150000, masked.get(0).get("deal_amount"));
+        assertEquals("OK", masked.get(0).get("geocode_status"));
+        assertEquals("은마", ((List<Map<String, Object>>) src.get("rows")).get(0).get("apt_nm"));
+        assertTrue(Boolean.TRUE.equals(out.get("masked")));
+    }
 }

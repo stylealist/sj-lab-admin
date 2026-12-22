@@ -10,9 +10,13 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 /**
@@ -46,14 +50,54 @@ public class AdminService {
     private final ObjectProvider<AdminMapper> mapperProvider;
     private final ServiceStatusService serviceStatusService;
 
-    private volatile Map<String, Object> cachedBatches;
-    private volatile long cachedBatchesAt;
+    private final Executor queryExecutor;
+    private final Executor refreshExecutor;
+
+    /**
+     * 담아 둔 값을 얼마나 오래까지 먼저 줄지(2026-12-22). {@link AdminWarmup} 이 2분마다 뒤에서 새로 채우므로
+     * 보통은 2분 안쪽 값이다. 30분은 그 채우기가 멈췄을 때 너무 묵은 값을 보여 주지 않으려는 상한이다.
+     */
+    private static final long MAX_STALE_MS = 30 * 60_000L;
+
+    /** 만료돼도 30분 안이면 담아 둔 값을 먼저 주고 뒤에서 다시 센다(2026-12-22). */
+    private final StaleCache<Map<String, Object>> batchCache =
+            new StaleCache<>("배치 현황", BATCH_CACHE_TTL_MS, MAX_STALE_MS);
+
+    /*
+     * 대시보드가 쓰는 회원 · OpenAPI · 접속 숫자도 담아 둔다(2026-12-22). 전에는 대시보드를 열 때마다 DB 를 읽어
+     * 서버가 막 떴을 때나 한동안 아무도 안 본 뒤에는 첫 화면이 몇 초 걸렸다. 탭 화면은 그대로 바로 읽는다.
+     */
+    private final StaleCache<Map<String, Object>> overviewMembersCache =
+            new StaleCache<>("대시보드 회원", BATCH_CACHE_TTL_MS, MAX_STALE_MS);
+    private final StaleCache<Map<String, Object>> overviewOpenApiCache =
+            new StaleCache<>("대시보드 OpenAPI", BATCH_CACHE_TTL_MS, MAX_STALE_MS);
+    private final StaleCache<Map<String, Object>> overviewVisitsCache =
+            new StaleCache<>("대시보드 접속", BATCH_CACHE_TTL_MS, MAX_STALE_MS);
 
     public AdminService(
             ObjectProvider<AdminMapper> mapperProvider,
-            ServiceStatusService serviceStatusService) {
+            ServiceStatusService serviceStatusService,
+            @Qualifier("adminQueryExecutor") Executor queryExecutor,
+            @Qualifier("adminRefreshExecutor") Executor refreshExecutor) {
         this.mapperProvider = mapperProvider;
         this.serviceStatusService = serviceStatusService;
+        this.queryExecutor = queryExecutor;
+        this.refreshExecutor = refreshExecutor;
+    }
+
+    /**
+     * 대시보드가 쓰는 값을 뒤에서 미리 채운다. 기동 직후와 그 뒤 2분마다 부른다({@link AdminWarmup}).
+     * 배치는 표별 조회를 조회 일꾼에 나눠 맡기므로 새로 고침 일꾼에서 돌리고,
+     * 회원 · OpenAPI · 접속은 조회 하나씩이라 조회 일꾼에서 배치와 함께 돌린다.
+     */
+    public void warm() {
+        AdminMapper mapper = mapperProvider.getIfAvailable();
+        if (mapper != null) {
+            batchCache.warm(() -> collectBatchStatuses(mapper), refreshExecutor);
+            overviewMembersCache.warm(this::getMembersSummary, queryExecutor);
+            overviewOpenApiCache.warm(() -> getOpenApiUsage(14), queryExecutor);
+            overviewVisitsCache.warm(() -> getVisits(7), queryExecutor);
+        }
     }
 
     /** 서비스 가동 및 DB 준비 여부, 관리자 판정 기준(비인증 공개 헬스용 — 계정 이름은 담지 않는다). */
@@ -92,11 +136,22 @@ public class AdminService {
 
     /** 종합 대시보드 상단 요약(서비스 + 회원 + OpenAPI + 배치 핵심 지표). */
     public Map<String, Object> getOverview(boolean refresh) {
-        Map<String, Object> services = serviceStatusService.getServiceStatuses(refresh);
-        Map<String, Object> members = getMembersSummary();
-        Map<String, Object> openapi = getOpenApiUsage(14);
+        // 다섯 묶음은 서로 기다릴 일이 없어 함께 읽는다(2026-12-22). 차례로 읽으면 합이 걸리고, 함께 읽으면 가장 느린 하나만 걸린다.
+        // 배치는 요청 스레드에서 센다 — 배치 안의 표별 조회가 조회 일꾼을 쓰므로 일꾼이 일꾼을 기다리지 않게 한다.
+        CompletableFuture<Map<String, Object>> servicesFuture =
+                async(() -> serviceStatusService.getServiceStatuses(refresh));
+        // 세 묶음의 저장 칸은 조회 하나만 하므로 조회 일꾼 안에서 기다려도 일꾼끼리 물리지 않는다.
+        CompletableFuture<Map<String, Object>> membersFuture =
+                async(() -> overviewMembersCache.get(refresh, this::getMembersSummary, refreshExecutor));
+        CompletableFuture<Map<String, Object>> openapiFuture =
+                async(() -> overviewOpenApiCache.get(refresh, () -> getOpenApiUsage(14), refreshExecutor));
+        CompletableFuture<Map<String, Object>> visitsFuture =
+                async(() -> overviewVisitsCache.get(refresh, () -> getVisits(7), refreshExecutor));
         Map<String, Object> batches = getBatchStatuses(refresh);
-        Map<String, Object> visits = getVisits(7);
+        Map<String, Object> services = servicesFuture.join();
+        Map<String, Object> members = membersFuture.join();
+        Map<String, Object> openapi = openapiFuture.join();
+        Map<String, Object> visits = visitsFuture.join();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("checked_at", KST_FMT.format(Instant.now()));
@@ -416,33 +471,44 @@ public class AdminService {
         if (mapper == null) {
             return notConfiguredSection("DB 접속 정보(ADMIN_DB_URL)가 설정되지 않았습니다.");
         }
-        long now = System.currentTimeMillis();
-        if (!refresh && cachedBatches != null && (now - cachedBatchesAt) < BATCH_CACHE_TTL_MS) {
-            return cachedBatches;
-        }
-        Map<String, Object> fresh = collectBatchStatuses(mapper);
-        cachedBatches = fresh;
-        cachedBatchesAt = System.currentTimeMillis();
-        return fresh;
+        return batchCache.get(refresh, () -> collectBatchStatuses(mapper), refreshExecutor);
+    }
+
+    /** 조회 일꾼에 맡긴다. 실패해도 그 묶음만 빈 값이 되게 감싼다(한 묶음 때문에 대시보드 전체가 무너지지 않게). */
+    private CompletableFuture<Map<String, Object>> async(Supplier<Map<String, Object>> task) {
+        return CompletableFuture.supplyAsync(task, queryExecutor).exceptionally(e -> {
+            log.warn("대시보드 묶음 조회 실패: {}", e.getClass().getSimpleName());
+            return notConfiguredSection("조회에 실패했습니다.");
+        });
     }
 
     private Map<String, Object> collectBatchStatuses(AdminMapper mapper) {
-        List<Map<String, Object>> items = new ArrayList<>();
+        // 표 17개를 차례로 세면 1초가 넘어 조회 일꾼 넷이 나눠 센다(2026-12-22). 순서는 아래 목록 그대로 둔다.
+        List<Supplier<Map<String, Object>>> tasks = new ArrayList<>();
 
         // 1) 부동산 실거래 (추정 건수 + 최신 월 적재 시각 — 전수 스캔 방지)
-        items.add(buildEstateTradeBatch(mapper, "apt_trade", "estate.apt_trade", "아파트 매매 실거래"));
-        items.add(buildEstateTradeBatch(mapper, "apt_rent", "estate.apt_rent", "아파트 전월세 실거래"));
-        items.add(buildEstateTradeBatch(mapper, "offi_trade", "estate.offi_trade", "오피스텔 매매 실거래"));
-        items.add(buildEstateTradeBatch(mapper, "offi_rent", "estate.offi_rent", "오피스텔 전월세 실거래"));
-        items.add(buildComplexBatch(mapper));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "apt_trade", "estate.apt_trade", "아파트 매매 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "apt_rent", "estate.apt_rent", "아파트 전월세 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "offi_trade", "estate.offi_trade", "오피스텔 매매 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "offi_rent", "estate.offi_rent", "오피스텔 전월세 실거래"));
+        tasks.add(() -> buildComplexBatch(mapper));
 
         // 2) 지도 · 주변시설 공공데이터 배치 (map 스키마)
         for (MapTableSpec spec : MAP_TABLES) {
-            items.add(buildMapBatch(mapper, spec));
+            tasks.add(() -> buildMapBatch(mapper, spec));
         }
 
         // 3) 현장조사 통합 뷰 (qfield 스키마 — 권한이 있을 때만 표시)
-        items.add(buildQfieldBatch(mapper));
+        tasks.add(() -> buildQfieldBatch(mapper));
+
+        List<CompletableFuture<Map<String, Object>>> futures = new ArrayList<>();
+        for (Supplier<Map<String, Object>> task : tasks) {
+            futures.add(CompletableFuture.supplyAsync(task, queryExecutor));
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (CompletableFuture<Map<String, Object>> future : futures) {
+            items.add(future.join());
+        }
 
         long totalRows = 0;
         int okCount = 0;

@@ -48,6 +48,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
     - **아이디를 해시하지 않는다.** 아이디 후보를 넣어 보면 거꾸로 찾을 수 있다 — 응답 안에서 순서대로 붙이는 가명이다.
     - **새로 고침(`refresh=true`)은 관리자만 한다.** 둘러보기에서는 무시하고 캐시를 준다(서비스 점검 · 수집 현황 계산을 남이 다시 돌리지 않게).
     - **새 응답 항목을 더할 때 사람 · 지역 · 키 · 주소가 들어가면 `TourMasker` 에도 함께 넣을 것.** 빠뜨리면 그대로 공개된다.
+    - **데이터 관리(`GET /admin/data/rows`)의 둘러보기 응답은 단지 · 시설명, 주소, 좌표, 전화를 `(가림)` 으로 바꾼다**(`TourMasker.dataRows`). 금액 · 좌표 상태 · 건수는 그대로다.
   - 로그인하지 않으면 `401`. `GET /admin/me` 의 `view_mode` 가 `admin`/`tour` 로 어느 쪽인지 알린다.
   - `GET /admin/status` 는 Jenkins Verify 용으로 인증 없이 200 응답하되, 관리자 계정명 등 민감 정보는 절대 포함하지 않는다(판정 기준 `admin_source` 만 알린다).
 - **DB 접속 정보가 없어도 서비스는 떠야 합니다.** `DataSourceAutoConfiguration` 을 제외해 `ADMIN_DB_URL` 이 비어 있어도 기동되고 `/admin/status` 와 `/admin/services` 가 동작한다.
@@ -56,6 +57,14 @@ mvnw.cmd test                                                 # 스모크 + 권�
   - `member.estate_kakao`: `refresh_token`, `access_token`, `kakao_user_id` 제외
   - `api.openapi_api_key`: `key_hash` 제외
 - **대용량 실거래 표(`estate.apt_trade`, `estate.apt_rent`)에서 `count(*)` 나 전체 `max(created_at)` 을 실행하지 말 것.** 건수는 `pg_class.reltuples` 추정치, 최신 적재 시각은 최신 `(deal_year, deal_month)` 파티션 범위에서만 조회한다.
+- **빠르게 답하는 장치(2026-12-22 사용자 지적: "관리자 페이지에서 데이터들이 너무 늦게떠")**. 지울 경우 대시보드 · 배치가 다시 1~2초로 돌아간다.
+  - `AdminTaskConfig` 에 일꾼 묶음이 둘 있다. `adminQueryExecutor`(4개)는 서로 기다리지 않는 짧은 조회만, `adminRefreshExecutor`(1개)는 만료된 값을 뒤에서 다시 읽는 일만 돌린다. **다시 읽는 일은 조회 일꾼을 기다리므로 같은 묶음에 넣지 말 것**(서로 기다리다 멈춘다). 조회 일꾼 수는 DB 풀(6)보다 작게 둔다.
+  - 대시보드는 네 묶음을 조회 일꾼에 맡기고 배치는 요청 스레드에서 센다(배치 안의 표별 조회가 조회 일꾼을 쓰기 때문).
+  - `StaleCache` 는 기한 안이면 담아 둔 값을, 기한을 넘었어도 `maxStaleMs` 안이면 담아 둔 값을 바로 주고 뒤에서 한 번만 다시 읽는다. 그보다 오래됐거나 새로 고침이면 그 자리에서 읽는다. **서비스 상태를 몇 시간 묵은 값으로 보여 주지 않으려고 `maxStaleMs` 를 둔다.**
+  - `AdminWarmup` 이 기동 뒤 배치 현황 · 대시보드의 회원 · OpenAPI · 접속 숫자 · 표 목록을 미리 채우고, **그 뒤에도 대시보드 값은 2분마다, 표 목록은 10분마다 뒤에서 다시 채운다**(같은 날 사용자 지적: "캐시 생성전에 처음에 너무 느려"). 관리자 페이지는 가끔 여는 화면이라 한동안 아무도 안 보면 값이 묵어 다음 사람이 다시 세는 동안 기다렸고, 대시보드의 회원 · OpenAPI · 접속은 아예 담아 두지 않아 열 때마다 읽었다. 주기는 `admin.keep-warm.overview-ms` · `admin.keep-warm.tables-ms` 로 바꾼다. 묵은 값을 먼저 주는 상한은 30분(표 목록 1시간)이다. 서비스 상태는 넣지 말 것 — 기동 직후에는 자기 자신이 Eureka 목록에 아직 없어 "꺼짐" 으로 담길 수 있다.
+  - 대시보드의 회원 · OpenAPI · 접속 저장 칸은 **대시보드만** 쓴다. 탭 화면(`/members` · `/openapi` · `/visits`)은 바로 읽는다(최근 활동 · 최근 접속이 묵으면 안 된다).
+  - 채우는 데 0.5초 넘게 걸리면 `StaleCache` 가 `○○ 채움 n ms` 를 INFO 로 남긴다. 기동 직후 배치 현황은 0.5~0.8초다. 그 사이에 들어온 첫 대시보드만 그만큼 기다린다(운영은 Eureka 가 새 서버를 알리는 데 수십 초가 걸려 그 틈에 사람이 오지 않는다).
+- **데이터 관리 줄 수 세기는 상한까지만 한다**(`select count(*) from (select 1 ... limit 10001)`). 끝까지 세면 큰 표에서 그것만으로 느리다. 실거래는 늘 한 달로 묶어 기간 인덱스(`deal_year, deal_month`)를 탄다 — 전국 한 달(전월세 6만 줄)도 0.1초 안팎이다. **기간 조건까지 풀지 말 것**(990만 줄 정렬). 단지 이름 검색은 지금 쪽에서 4쪽 앞까지만 찾아 두고 더 있으면 `total_more` 로 알린다.
 - **응답 계약**: 오류는 `{"detail": {"code", "message"}}`, JSON 키는 DB 컬럼명·snake_case (`sj-lab-estate` 와 동일).
 
 ## 엔드포인트
@@ -65,10 +74,12 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/status` | 없음 | 서비스 가동·DB 준비·관리자 판정 기준(`admin_source`) (Verify 용) |
 | `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`, `view_mode`, `admin_source`) |
 | `GET /admin/overview?refresh=` | 로그인 | 서비스 · 회원 · OpenAPI · 배치 핵심 요약 |
-| `GET /admin/services?refresh=` | 로그인 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시). 둘러보기는 내부 주소 가림 |
+| `GET /admin/services?refresh=` | 로그인 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시, 만료 뒤 5분까지는 담아 둔 값을 먼저 주고 뒤에서 다시 점검). 둘러보기는 내부 주소 가림 |
 | `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
-| `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시) |
+| `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 17개를 일꾼 넷이 나눠 셈) |
+| `GET /admin/data/tables` | 로그인 | 데이터 관리 표 목록(60초 캐시). 회원 표 · API 키 표는 없음 |
+| `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |
 | `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 — 오늘 · 기간 열람과 방문자, 일별 추세, 사이트별, 폰 비율, 로그인 화면 본 수 |
 | `POST /admin/visits` | 선택 | 접속 기록 한 건(`{site, path, mobile}`). login 만 출입증 없이, 늘 204 |
 

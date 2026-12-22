@@ -35,6 +35,11 @@ public class AdminExceptionHandler {
         return body(HttpStatus.FORBIDDEN, e.code, e.getMessage());
     }
 
+    @ExceptionHandler(AdminController.BadRequestException.class)
+    public ResponseEntity<Map<String, Object>> handleBadRequest(AdminController.BadRequestException e) {
+        return body(HttpStatus.BAD_REQUEST, e.code, e.getMessage());
+    }
+
     @ExceptionHandler(AdminController.NotReadyException.class)
     public ResponseEntity<Map<String, Object>> handleNotReady(AdminController.NotReadyException e) {
         return body(HttpStatus.SERVICE_UNAVAILABLE, e.code, e.getMessage());
