@@ -142,3 +142,12 @@ mvnw.cmd test                                                 # 스모크 + 권�
 ## README 유지 규칙
 
 기능·API·환경변수·배포 방식이 바뀌면 같은 작업에서 `README.md` 도 함께 갱신한다.
+
+## 외부 연동 상태(`IntegrationStatusService`, `GET /admin/integrations`, 2026-12-23)
+
+- Eureka 로 `SJ-LAB-ESTATE` · `SJ-LAB-AUTHSERVER` · `MAPSERVICE-REST` 서버를 **하나하나** 찾아 `directRestTemplate` 으로 `<context>/internal/integrations` 를 받는다(게이트웨이는 그 주소를 404 로 막으므로 거치지 않는다). 서버가 더 생기면 `SOURCES` 에 한 줄 더한다.
+- 같은 서비스의 서버가 여럿이면 숫자는 더하고 시각은 가장 늦은 것을 쓴다. 우리 쪽 하루 한도는 서버마다 따로 세므로 **가장 많이 쓴 서버의 수(`cap_peak`)** 로 견준다.
+- 상태는 위에서부터 먼저 맞는 것: 꺼짐(`OFF`) → 잠시 멈춤(`BLOCKED`, 키면 위험 · 한도면 주의) → 마지막이 키 · 설정 오류(`KEY_ERROR`, 위험) → 상대 한도 초과(`QUOTA`) → 일부 서버만 키(`PARTIAL`) → 우리 한도 다 씀(`CAP_REACHED`) → 마지막 호출 실패 · 오늘 3번 이상이고 20% 넘게 실패(`DEGRADED`) → 한도 80%(`CAP_NEAR`) → 정상(`OK`) → 아직 안 부름(`IDLE`). 기록이 서버 메모리라 **`IDLE` 은 문제로 보지 않는다.**
+- 404 는 "기능이 없는 판"(배포 전)으로 따로 적는다. 판(`format`)이 다르면 그 서버를 건너뛴다.
+- 30초 캐시(`StaleCache`). 키 · 주소가 없어 둘러보기도 같은 값(`markOnly`). 수집 배치(scheduler)의 공공데이터 키는 기록기를 달지 않아 여기 없다 — 응답의 `not_covered` 로 알린다.
+- 서비스 쪽 기록기 규칙은 sj-lab-estate `CLAUDE.md` 의 "외부 연동 호출 기록" 절.

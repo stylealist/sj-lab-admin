@@ -9,6 +9,7 @@ import com.sjlab.admin.service.DbHealthService;
 import com.sjlab.admin.service.EstateCalendarService;
 import com.sjlab.admin.service.DeployStatusService;
 import com.sjlab.admin.service.FacilityRepairService;
+import com.sjlab.admin.service.IntegrationStatusService;
 import com.sjlab.admin.service.SiteCheckService;
 import com.sjlab.admin.service.KeyPolicyService;
 import com.sjlab.admin.service.NoticeService;
@@ -63,6 +64,7 @@ public class AdminController {
     private final FacilityRepairService facilityRepairService;
     private final EstateCalendarService estateCalendarService;
     private final DeployStatusService deployStatusService;
+    private final IntegrationStatusService integrationStatusService;
 
     public AdminController(
             AdminService adminService,
@@ -76,7 +78,8 @@ public class AdminController {
             SiteCheckService siteCheckService,
             FacilityRepairService facilityRepairService,
             EstateCalendarService estateCalendarService,
-            DeployStatusService deployStatusService) {
+            DeployStatusService deployStatusService,
+            IntegrationStatusService integrationStatusService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -89,6 +92,7 @@ public class AdminController {
         this.facilityRepairService = facilityRepairService;
         this.estateCalendarService = estateCalendarService;
         this.deployStatusService = deployStatusService;
+        this.integrationStatusService = integrationStatusService;
     }
 
     /**
@@ -214,6 +218,20 @@ public class AdminController {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = deployStatusService.getStatus(refresh && admin);
         return admin ? data : TourMasker.deploys(data);
+    }
+
+    /**
+     * 외부 연동 상태(2026-12-23): TMAP · 카카오 · 공공데이터포털 · QFieldCloud 를 부른 결과(오늘 호출 · 실패 · 마지막
+     * 성공과 실패 이유 · 막힘 · 우리 쪽 하루 한도). 서비스마다 메모리에 센 기록을 Eureka 로 찾아 모은다.
+     * 키 · 주소 · 사람 정보가 없어 둘러보기도 같은 값을 받는다. 다시 받기(refresh)는 관리자만 먹는다.
+     */
+    @GetMapping("/integrations")
+    public Map<String, Object> integrations(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = integrationStatusService.getStatus(refresh && admin);
+        return admin ? data : TourMasker.markOnly(data);
     }
 
     @GetMapping("/members")
