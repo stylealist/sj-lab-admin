@@ -60,6 +60,13 @@ mvnw.cmd test                                                 # 스모크 + 권�
     - **데이터 관리(`GET /admin/data/rows`)의 둘러보기 응답은 단지 · 시설명, 주소, 좌표, 전화를 `(가림)` 으로 바꾼다**(`TourMasker.dataRows`). 금액 · 좌표 상태 · 건수는 그대로다.
   - 로그인하지 않으면 `401`. `GET /admin/me` 의 `view_mode` 가 `admin`/`tour` 로 어느 쪽인지 알린다.
   - `GET /admin/status` 는 Jenkins Verify 용으로 인증 없이 200 응답하되, 관리자 계정명 등 민감 정보는 절대 포함하지 않는다(판정 기준 `admin_source` 만 알린다).
+- **DB 상태판(`GET /admin/db`, `DbHealthService`, 2026-12-23 사용자 요청: 관리자 후보 1번)은 통계 뷰만 읽습니다.** 표 데이터는 읽지 않습니다.
+  - **크기는 `pg_class.relpages` × 블록 크기로 어림합니다.** `pg_total_relation_size` · `pg_database_size` 는 파일을 하나하나 재서 운영 DB(18GB)에서 60초가 넘게 걸렸습니다. 어림값은 실제와 2% 안쪽이었습니다(18.4GB / 18.8GB). 응답에 `estimated:true` 가 붙고 화면은 "어림" 이라고 적습니다. 다시 실제 크기 함수로 바꾸지 말 것.
+  - **조각마다 따로 읽습니다**(연결 → 지금 도는 쿼리 → 서버 · 누적 통계 → 표별 크기 → 확장, 조각당 15초). 이 화면은 DB 가 느릴 때 가장 쓸모 있는데, 처음에는 한 번에 읽어 하나가 시간을 넘기자 통째로 실패했습니다(같은 날 실제 발생). 못 읽은 조각은 `failed_parts` 와 경고 한 줄로 알립니다. 서버 정보를 못 읽으면 최대 연결 수를 모르니 비율 · 경고를 내지 않습니다.
+  - **다른 계정의 상태 · 쿼리 글은 `pg_read_all_stats` 가 있어야 보입니다.** 없으면 `pg_stat_activity` 의 다른 계정 줄에 계정 · 프로그램 이름만 오고 상태 · 시각 · 쿼리가 비어 옵니다. 그래서 연결 수는 계정별로 다 세고 상태는 `unknown` 으로 묶으며, `activity.scope` 가 `own`/`all` 을 알립니다. 권한 스크립트는 `sj-lab/db/admin/admin_grant_read_all_stats.sql`(실행은 DB 담당자, `openapi_svc` 를 함께 쓰는 공개 API · 임장 노트 서버에도 같이 열린다).
+  - 30초 담아 두고(`StaleCache`, 만료 뒤 5분까지 먼저 줌) `AdminWarmup` 이 대시보드와 같은 2분 주기로 다시 읽습니다. 경고 기준(연결 80 · 90%, 캐시 적중률 95%, 1분 넘는 쿼리, 5분 넘게 트랜잭션을 연 채 멈춤, 정리 대기 20% · 1만 줄)은 서버 상수입니다.
+  - 둘러보기는 `TourMasker.db` 가 DB 계정 이름을 "계정 01" 꼴로, 프로그램 이름을 종류(`app_kind`: 서버(JDBC) · DB 도구 …)로, 쿼리 글을 `(가림)` 으로 바꿉니다. 프로그램 이름에는 DB 도구에서 연 파일 이름이 붙어 오기 때문입니다.
+  - 느린 쿼리 순위는 `pg_stat_statements` 확장이 있어야 해서 지금은 있는지만 알립니다(`slow_query_ready`).
 - **DB 접속 정보가 없어도 서비스는 떠야 합니다.** `DataSourceAutoConfiguration` 을 제외해 `ADMIN_DB_URL` 이 비어 있어도 기동되고 `/admin/status` 와 `/admin/services` 가 동작한다.
 - **표가 없거나 권한이 없어도 502 로 무너지지 않습니다.** `to_regclass` 로 표 존재 여부를 먼저 본 뒤 `has_table_privilege(current_user, ..., 'SELECT')` 를 확인한다(없는 표에 바로 `has_table_privilege` 를 부르면 오류).
 - **민감 컬럼은 SQL 에서 아예 조회하지 않습니다.**
@@ -87,6 +94,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
 | `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 17개를 일꾼 넷이 나눠 셈) |
+| `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림 · 스키마별 · 큰 표 15개 · 연결(계정 · 프로그램별) · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 30초 캐시, 2분마다 뒤에서 다시 읽음. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글 가림 |
 | `GET /admin/data/tables` | 로그인 | 데이터 관리 표 목록(60초 캐시). 회원 표 · API 키 표는 없음 |
 | `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |
 | `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 — 오늘 · 기간 열람과 방문자, 일별 추세, 사이트별, 폰 비율, 로그인 화면 본 수 |

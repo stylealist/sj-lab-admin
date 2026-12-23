@@ -212,6 +212,44 @@ public final class TourMasker {
         return result;
     }
 
+    /**
+     * DB 상태판(2026-12-23): DB 계정 이름 → "계정 01", 프로그램 이름 → 종류("서버(JDBC)" · "DB 도구"),
+     * 쿼리 글 → (가림). 연결 수 · 크기 · 표 이름 · 시간은 그대로 둔다(표 구성은 공개 저장소에 있다).
+     * 프로그램 이름에는 도구에서 연 파일 이름이 붙어 온다(예: SQL 편집기 창 이름).
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> db(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        Pseudonyms names = new Pseudonyms("계정");
+        if (source.get("connections") instanceof Map<?, ?> conn) {
+            Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) conn);
+            List<Map<String, Object>> accounts = new ArrayList<>();
+            for (Map<String, Object> row : rows(conn.get("by_account"))) {
+                Map<String, Object> r = new LinkedHashMap<>(row);
+                r.put("usename", names.of(row.get("usename")));
+                r.put("application_name", row.get("app_kind"));
+                accounts.add(r);
+            }
+            copy.put("by_account", accounts);
+            result.put("connections", copy);
+        }
+        if (source.get("activity") instanceof Map<?, ?> act) {
+            Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) act);
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Map<String, Object> row : rows(act.get("items"))) {
+                Map<String, Object> r = new LinkedHashMap<>(row);
+                r.put("usename", names.of(row.get("usename")));
+                r.put("application_name", row.get("app_kind"));
+                r.put("query", row.get("query") == null ? null : HIDDEN);
+                items.add(r);
+            }
+            copy.put("items", items);
+            result.put("activity", copy);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
     public static Map<String, Object> markOnly(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>(source);
         result.put("masked", true);

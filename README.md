@@ -20,6 +20,7 @@ SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
 | `GET /admin/services` | 로그인 | Eureka 등록 서비스 목록 및 인스턴스별 HTTP 응답 시간 측정 |
 | `GET /admin/members` | 로그인 | `member` 스키마 기준 회원 활동 요약 및 최근 활동 내역 |
 | `GET /admin/openapi?days=14` | 로그인 | `api` 스키마 기준 API 키 · 일별 호출량 · API별 응답시간/오류율 |
+| `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림(`relpages`) · 스키마별 · 큰 표 15개 · 계정별 연결 수 · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 다른 계정의 쿼리는 `pg_read_all_stats` 권한(`sj-lab/db/admin/admin_grant_read_all_stats.sql`)을 준 뒤에 보임 |
 | `GET /admin/batches` | 로그인 | `estate` · `map` · `qfield` 수집 표별 건수 및 최근 적재 시각 |
 | `GET /admin/data/tables` | 로그인 | 데이터 관리에서 열 수 있는 표 목록 |
 | `GET /admin/data/rows` | 로그인 | 고른 표의 줄. 한 쪽 50줄이고 전체 줄 수(`total_count` · `total_more` · `last_page`, 1만 줄까지 셈)를 함께 줌. 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국을 최근 거래부터 읽음. 단지 주소 검색은 `sj-lab/db/estate/estate_complex_search_trgm.sql` 인덱스가 있을 때 됩니다. 고치거나 지우지 않음 |

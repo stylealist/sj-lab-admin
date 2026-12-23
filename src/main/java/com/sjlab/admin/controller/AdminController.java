@@ -5,6 +5,7 @@ import com.sjlab.admin.auth.AuthClient;
 import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
+import com.sjlab.admin.service.DbHealthService;
 import com.sjlab.admin.service.KeyPolicyService;
 import com.sjlab.admin.service.NoticeService;
 import com.sjlab.admin.service.TourMasker;
@@ -53,6 +54,7 @@ public class AdminController {
     private final VisitRecorder visitRecorder;
     private final NoticeService noticeService;
     private final KeyPolicyService keyPolicyService;
+    private final DbHealthService dbHealthService;
 
     public AdminController(
             AdminService adminService,
@@ -61,7 +63,8 @@ public class AdminController {
             AdminAccessGuard adminAccessGuard,
             VisitRecorder visitRecorder,
             NoticeService noticeService,
-            KeyPolicyService keyPolicyService) {
+            KeyPolicyService keyPolicyService,
+            DbHealthService dbHealthService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -69,6 +72,7 @@ public class AdminController {
         this.visitRecorder = visitRecorder;
         this.noticeService = noticeService;
         this.keyPolicyService = keyPolicyService;
+        this.dbHealthService = dbHealthService;
     }
 
     /**
@@ -293,6 +297,19 @@ public class AdminController {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = adminService.getBatchStatuses(refresh && admin);
         return admin ? data : TourMasker.markOnly(data);
+    }
+
+    /**
+     * DB 상태판(2026-12-23): 크기 · 표별 용량 · 연결 수 · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률.
+     * 30초 담아 두고 2분마다 뒤에서 다시 읽는다. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글을 가린다.
+     */
+    @GetMapping("/db")
+    public Map<String, Object> db(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = dbHealthService.getHealth(refresh && admin);
+        return admin ? data : TourMasker.db(data);
     }
 
     /** 데이터 관리: 열 수 있는 표 목록. 줄을 고치거나 지우지 않는다. */

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
  * </ul>
  * 일정은 일을 맡기기만 하고 기다리지 않는다. 같은 값을 이미 채우고 있으면 겹쳐 돌리지 않는다({@link StaleCache}).
  * 2분마다 드는 DB 일은 배치 표 17개의 추정 건수 · 최근 적재 시각과 회원 · OpenAPI · 접속 요약 조회다.
+ * DB 상태판(2026-12-23)도 같은 2분 주기에 다시 읽는다. 카탈로그 · 통계 뷰만 읽지만 DB 가 바쁠 때 몇 초가 걸려서다.
  *
  * <p>서비스 상태는 미리 채우지 않는다. 기동 직후에는 자기 자신이 Eureka 목록에 아직 없어
  * 멀쩡한 서비스를 "꺼짐" 으로 담아 둘 수 있다. 그 점검은 0.1초 안팎이라 미리 할 까닭도 없다.
@@ -24,18 +25,22 @@ public class AdminWarmup {
 
     private final AdminService adminService;
     private final DataBrowseService dataBrowseService;
+    private final DbHealthService dbHealthService;
 
     public AdminWarmup(
             AdminService adminService,
-            DataBrowseService dataBrowseService) {
+            DataBrowseService dataBrowseService,
+            DbHealthService dbHealthService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
+        this.dbHealthService = dbHealthService;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void warm() {
         adminService.warm();
         dataBrowseService.warm();
+        dbHealthService.warm();
     }
 
     @Scheduled(
@@ -43,6 +48,7 @@ public class AdminWarmup {
             fixedDelayString = "${admin.keep-warm.overview-ms:120000}")
     public void keepOverviewWarm() {
         adminService.warm();
+        dbHealthService.warm();
     }
 
     @Scheduled(
