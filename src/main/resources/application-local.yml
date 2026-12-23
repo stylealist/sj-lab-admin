@@ -15,7 +15,3 @@ admin:
     openapi-url: http://localhost:4100/
     estate-url: http://localhost:4200/
     admin-url: http://localhost:4300/
-  # 실거래 수집 달력(2026-12-23): 로컬은 저절로 세지 않는다. 개발 DB = 운영 DB 라 로컬을 띄울 때마다 운영 DB 에서
-  # 40분짜리 세기가 한 번 더 돈다. 화면의 "다시 세기"(관리자)를 누를 때만 센다.
-  estate-calendar:
-    auto: false

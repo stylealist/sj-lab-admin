@@ -29,21 +29,18 @@ public class AdminWarmup {
     private final DbHealthService dbHealthService;
     private final SiteCheckService siteCheckService;
     private final FacilityRepairService facilityRepairService;
-    private final EstateCalendarService estateCalendarService;
 
     public AdminWarmup(
             AdminService adminService,
             DataBrowseService dataBrowseService,
             DbHealthService dbHealthService,
             SiteCheckService siteCheckService,
-            FacilityRepairService facilityRepairService,
-            EstateCalendarService estateCalendarService) {
+            FacilityRepairService facilityRepairService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.dbHealthService = dbHealthService;
         this.siteCheckService = siteCheckService;
         this.facilityRepairService = facilityRepairService;
-        this.estateCalendarService = estateCalendarService;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -53,17 +50,6 @@ public class AdminWarmup {
         dbHealthService.warm();
         siteCheckService.warm();
         facilityRepairService.warm();
-    }
-
-    /**
-     * 실거래 수집 달력(2026-12-23)은 기동 1분 뒤 처음, 그 뒤 3시간마다 센다. 전 기간은 일주일에 한 번이고 나머지는 최근 두 해만이다.
-     * 기동 직후 다른 값을 채우는 동안 4천만 건 인덱스를 함께 읽지 않게 1분 늦춘다. 이 서비스만의 일꾼에서 돌아 다른 탭을 막지 않는다.
-     */
-    @Scheduled(
-            initialDelayString = "${admin.keep-warm.calendar-start-ms:60000}",
-            fixedDelayString = "${admin.keep-warm.calendar-ms:10800000}")
-    public void keepCalendarWarm() {
-        estateCalendarService.scheduledRefresh();
     }
 
     /** 운영 사이트 점검(2026-12-23)은 5분마다 한다. 다섯 사이트 첫 화면 + 스크립트 하나씩이라 가볍다. */
