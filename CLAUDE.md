@@ -67,6 +67,15 @@ mvnw.cmd test                                                 # 스모크 + 권�
   - 30초 담아 두고(`StaleCache`, 만료 뒤 5분까지 먼저 줌) `AdminWarmup` 이 대시보드와 같은 2분 주기로 다시 읽습니다. 경고 기준(연결 80 · 90%, 캐시 적중률 95%, 1분 넘는 쿼리, 5분 넘게 트랜잭션을 연 채 멈춤, 정리 대기 20% · 1만 줄)은 서버 상수입니다.
   - 둘러보기는 `TourMasker.db` 가 DB 계정 이름을 "계정 01" 꼴로, 프로그램 이름을 종류(`app_kind`: 서버(JDBC) · DB 도구 …)로, 쿼리 글을 `(가림)` 으로 바꿉니다. 프로그램 이름에는 DB 도구에서 연 파일 이름이 붙어 오기 때문입니다.
   - 느린 쿼리 순위는 `pg_stat_statements` 확장이 있어야 해서 지금은 있는지만 알립니다(`slow_query_ready`).
+- **시설물 보수 처리 현황(`GET /admin/facility-repairs`, `FacilityRepairService`, 2026-12-23 사용자 요청: 관리자 후보 7번)은 `qfield.facility_total_view` 와 `map.facility_office_work` 를 읽습니다.**
+  - **상태 규칙은 지도 서비스(mapservice-rest `qfield-facility.xml`)와 같습니다.** 보수 필요(`repair_required_yn='Y'`) · `use_yn='y'` 시설물마다 가장 최근 내업 기록(`use_yn='y'`, `work_id` 최대)의 상태를 쓰고, 기록이 없으면 `PENDING` 입니다(화면 이름 "미완료" 도 지도 사이트와 같다).
+  - **권한이 필요합니다**(`sj-lab/db/admin/admin_grant_facility_read.sql`, 담당자 실행). 통합 뷰는 sj-qfieldsync 가 **DROP 후 다시 만들어** 뷰에 준 권한이 사라지므로 스키마 기본 권한을 함께 겁니다. 뷰를 못 읽으면 `ready:false` + `reason:NO_PRIVILEGE` + `grant_script`, 내업 표만 못 읽으면 `work_ready:false` 로 상태를 모두 미완료로 보이고 경고합니다.
+  - **스키마 USAGE 가 없으면 `to_regclass` 가 오류를 냅니다**(null 이 아니다). 그래서 `pg_namespace` → `has_schema_privilege` → `to_regclass` → `has_table_privilege` 순서로 봅니다. 순서를 바꾸면 권한 없음이 `QUERY_FAILED` 로 보입니다(같은 날 실제 발생).
+  - **담당자 이름 · 전화 · 메일 칸(`manager_*`, `pic_*`)은 SELECT 하지 않습니다.** 시설명 · 주소는 지도 사이트에서 로그인한 누구나 보는 값이라 둘러보기도 같은 값을 받습니다(`markOnly`).
+  - 보수 필요 시설물만 읍면동 경계(`public.g_emd`)와 공간으로 맞춥니다. 경계 도형이 커서 DB 가 바쁠 때 몇 초가 걸리므로 5분 담아 두고 `AdminWarmup` 이 표 목록과 같은 10분 주기로 다시 읽습니다. 목록은 2000건까지(`truncated`).
+  - **DB 가 식어 있으면 30초를 넘깁니다**(2026-12-23 권한 실행 직후 실측: 처음 두 번 30초 초과로 실패, 그다음 1초 · 바쁠 때 17초). 그래서 질의 제한을 90초로 둡니다.
+  - **다시 읽기가 실패해도 잘 읽은 값을 지우지 않습니다.** `StaleCache` 는 실패 결과(`QUERY_FAILED`)도 그대로 담아 5분 동안 빈 화면이 되므로, 서비스가 마지막으로 잘 읽은 값(`lastGood`)을 들고 있다가 그 값에 "방금 다시 읽기가 실패했습니다" 경고를 맨 앞에 붙이고 `stale:true` 로 줍니다. 잘 읽은 적이 없을 때만 `QUERY_FAILED` 입니다.
+  - 집계(상태별 · 현장 상태별 · 시군구별 · 최근 12개월 · 기한 넘김 · 오래 기다린 미완료 14일)는 `summarize` 가 줄 목록으로 냅니다(DB 없이 시험한다).
 - **운영 사이트 점검(`GET /admin/sites`, `SiteCheckService`, 2026-12-23 사용자 요청: 관리자 후보 2번)은 DB 를 쓰지 않습니다.** 다섯 정적 사이트의 첫 화면을 받아 봅니다.
   - **판단은 `sj-lab/scripts/check-prod-sites.ps1` 과 같습니다.** 사이트마다 정해 둔 표식이 본문에 있어야 정상이고, 하위 사이트 주소에 허브 제목(`<title>SJ-LAB</title>`)이 나오면 `HUB_FALLBACK` 입니다(허브 배포가 하위 폴더를 지우면 nginx 폴백 때문에 404 가 아니라 허브가 200 으로 온다). **표식을 바꾸면 두 곳을 함께 고칠 것.** 운영 빌드는 속성 따옴표를 떼므로 `" || "` 로 두 꼴을 함께 받습니다.
   - 스크립트에 없던 세 가지를 더 봅니다. 첫 화면이 부르는 같은 서버의 스크립트 하나(번들 우선)를 `HEAD` 로 받아 보고(`ASSET_MISSING`), `Last-Modified` 로 마지막 배포 시각을, https 인증서 남은 날(21일 아래 주의 · 7일 아래 위험)을 알립니다.
@@ -100,6 +109,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
 | `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 17개를 일꾼 넷이 나눠 셈) |
 | `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림 · 스키마별 · 큰 표 15개 · 연결(계정 · 프로그램별) · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 30초 캐시, 2분마다 뒤에서 다시 읽음. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글 가림 |
+| `GET /admin/facility-repairs?refresh=` | 로그인 | 시설물 보수 처리 현황 — 보수 필요 시설물 수 · 상태별(미완료 · 접수 · 처리중 · 보류 · 완료) · 완료율 · 평균 처리 기간 · 현장 상태별 · 시군구별 · 최근 12개월 · 목록 · 경고(계획일 넘김 · 14일 넘은 미완료 · 보류). 5분 캐시, 10분마다 뒤에서 다시 읽음. 권한 없으면 `NO_PRIVILEGE` |
 | `GET /admin/sites?refresh=` | 로그인 | 운영 사이트 점검 — 다섯 정적 사이트의 상태(`OK` · `HUB_FALLBACK` · `MARKER_MISSING` · `ASSET_MISSING` · `NOT_FOUND` · `HTTP_ERROR` · `UNREACHABLE`) · 응답 시간 · 스크립트 파일 · 마지막 배포 시각 · 인증서 남은 날 · 경고. 60초 캐시, 5분마다 뒤에서 다시 점검. DB 를 쓰지 않음 |
 | `GET /admin/data/tables` | 로그인 | 데이터 관리 표 목록(60초 캐시). 회원 표 · API 키 표는 없음 |
 | `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |

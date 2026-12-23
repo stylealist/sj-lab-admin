@@ -28,16 +28,19 @@ public class AdminWarmup {
     private final DataBrowseService dataBrowseService;
     private final DbHealthService dbHealthService;
     private final SiteCheckService siteCheckService;
+    private final FacilityRepairService facilityRepairService;
 
     public AdminWarmup(
             AdminService adminService,
             DataBrowseService dataBrowseService,
             DbHealthService dbHealthService,
-            SiteCheckService siteCheckService) {
+            SiteCheckService siteCheckService,
+            FacilityRepairService facilityRepairService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.dbHealthService = dbHealthService;
         this.siteCheckService = siteCheckService;
+        this.facilityRepairService = facilityRepairService;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -46,6 +49,7 @@ public class AdminWarmup {
         dataBrowseService.warm();
         dbHealthService.warm();
         siteCheckService.warm();
+        facilityRepairService.warm();
     }
 
     /** 운영 사이트 점검(2026-12-23)은 5분마다 한다. 다섯 사이트 첫 화면 + 스크립트 하나씩이라 가볍다. */
@@ -69,5 +73,7 @@ public class AdminWarmup {
             fixedDelayString = "${admin.keep-warm.tables-ms:600000}")
     public void keepTablesWarm() {
         dataBrowseService.warm();
+        // 시설물 보수 현황(2026-12-23)도 10분마다. 현장조사는 하루 몇 건이고 읍면동 경계 맞추기가 몇 초 든다.
+        facilityRepairService.warm();
     }
 }

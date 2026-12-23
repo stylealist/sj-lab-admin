@@ -6,6 +6,7 @@ import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
 import com.sjlab.admin.service.DbHealthService;
+import com.sjlab.admin.service.FacilityRepairService;
 import com.sjlab.admin.service.SiteCheckService;
 import com.sjlab.admin.service.KeyPolicyService;
 import com.sjlab.admin.service.NoticeService;
@@ -57,6 +58,7 @@ public class AdminController {
     private final KeyPolicyService keyPolicyService;
     private final DbHealthService dbHealthService;
     private final SiteCheckService siteCheckService;
+    private final FacilityRepairService facilityRepairService;
 
     public AdminController(
             AdminService adminService,
@@ -67,7 +69,8 @@ public class AdminController {
             NoticeService noticeService,
             KeyPolicyService keyPolicyService,
             DbHealthService dbHealthService,
-            SiteCheckService siteCheckService) {
+            SiteCheckService siteCheckService,
+            FacilityRepairService facilityRepairService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -77,6 +80,7 @@ public class AdminController {
         this.keyPolicyService = keyPolicyService;
         this.dbHealthService = dbHealthService;
         this.siteCheckService = siteCheckService;
+        this.facilityRepairService = facilityRepairService;
     }
 
     /**
@@ -327,6 +331,19 @@ public class AdminController {
             @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = siteCheckService.getStatus(refresh && admin);
+        return admin ? data : TourMasker.markOnly(data);
+    }
+
+    /**
+     * 시설물 보수 처리 현황(2026-12-23): 현장조사에서 "보수 필요" 로 올라온 시설물의 내업 처리 상태 · 지역 · 월별 추세.
+     * 시설명 · 주소는 지도 사이트에서 로그인한 누구나 보는 값이라 둘러보기도 같은 값을 받는다(담당자 이름 · 전화는 읽지 않는다).
+     */
+    @GetMapping("/facility-repairs")
+    public Map<String, Object> facilityRepairs(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = facilityRepairService.getStatus(refresh && admin);
         return admin ? data : TourMasker.markOnly(data);
     }
 
