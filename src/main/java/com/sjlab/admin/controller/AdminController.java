@@ -6,6 +6,7 @@ import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
 import com.sjlab.admin.service.DbHealthService;
+import com.sjlab.admin.service.SiteCheckService;
 import com.sjlab.admin.service.KeyPolicyService;
 import com.sjlab.admin.service.NoticeService;
 import com.sjlab.admin.service.TourMasker;
@@ -55,6 +56,7 @@ public class AdminController {
     private final NoticeService noticeService;
     private final KeyPolicyService keyPolicyService;
     private final DbHealthService dbHealthService;
+    private final SiteCheckService siteCheckService;
 
     public AdminController(
             AdminService adminService,
@@ -64,7 +66,8 @@ public class AdminController {
             VisitRecorder visitRecorder,
             NoticeService noticeService,
             KeyPolicyService keyPolicyService,
-            DbHealthService dbHealthService) {
+            DbHealthService dbHealthService,
+            SiteCheckService siteCheckService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -73,6 +76,7 @@ public class AdminController {
         this.noticeService = noticeService;
         this.keyPolicyService = keyPolicyService;
         this.dbHealthService = dbHealthService;
+        this.siteCheckService = siteCheckService;
     }
 
     /**
@@ -310,6 +314,20 @@ public class AdminController {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = dbHealthService.getHealth(refresh && admin);
         return admin ? data : TourMasker.db(data);
+    }
+
+    /**
+     * 운영 사이트 점검(2026-12-23): 다섯 정적 사이트가 제 화면으로 뜨는지 · 스크립트 파일이 있는지 ·
+     * 마지막 배포 시각 · https 인증서 남은 날을 본다. 공개 주소만 다루므로 둘러보기도 같은 값을 받는다.
+     * 다시 점검(refresh)은 관리자만 먹는다.
+     */
+    @GetMapping("/sites")
+    public Map<String, Object> sites(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = siteCheckService.getStatus(refresh && admin);
+        return admin ? data : TourMasker.markOnly(data);
     }
 
     /** 데이터 관리: 열 수 있는 표 목록. 줄을 고치거나 지우지 않는다. */

@@ -67,6 +67,11 @@ mvnw.cmd test                                                 # 스모크 + 권�
   - 30초 담아 두고(`StaleCache`, 만료 뒤 5분까지 먼저 줌) `AdminWarmup` 이 대시보드와 같은 2분 주기로 다시 읽습니다. 경고 기준(연결 80 · 90%, 캐시 적중률 95%, 1분 넘는 쿼리, 5분 넘게 트랜잭션을 연 채 멈춤, 정리 대기 20% · 1만 줄)은 서버 상수입니다.
   - 둘러보기는 `TourMasker.db` 가 DB 계정 이름을 "계정 01" 꼴로, 프로그램 이름을 종류(`app_kind`: 서버(JDBC) · DB 도구 …)로, 쿼리 글을 `(가림)` 으로 바꿉니다. 프로그램 이름에는 DB 도구에서 연 파일 이름이 붙어 오기 때문입니다.
   - 느린 쿼리 순위는 `pg_stat_statements` 확장이 있어야 해서 지금은 있는지만 알립니다(`slow_query_ready`).
+- **운영 사이트 점검(`GET /admin/sites`, `SiteCheckService`, 2026-12-23 사용자 요청: 관리자 후보 2번)은 DB 를 쓰지 않습니다.** 다섯 정적 사이트의 첫 화면을 받아 봅니다.
+  - **판단은 `sj-lab/scripts/check-prod-sites.ps1` 과 같습니다.** 사이트마다 정해 둔 표식이 본문에 있어야 정상이고, 하위 사이트 주소에 허브 제목(`<title>SJ-LAB</title>`)이 나오면 `HUB_FALLBACK` 입니다(허브 배포가 하위 폴더를 지우면 nginx 폴백 때문에 404 가 아니라 허브가 200 으로 온다). **표식을 바꾸면 두 곳을 함께 고칠 것.** 운영 빌드는 속성 따옴표를 떼므로 `" || "` 로 두 꼴을 함께 받습니다.
+  - 스크립트에 없던 세 가지를 더 봅니다. 첫 화면이 부르는 같은 서버의 스크립트 하나(번들 우선)를 `HEAD` 로 받아 보고(`ASSET_MISSING`), `Last-Modified` 로 마지막 배포 시각을, https 인증서 남은 날(21일 아래 주의 · 7일 아래 위험)을 알립니다.
+  - **`HttpClient` 를 HTTP/1.1 로 고정합니다.** 기본값(HTTP/2)은 `http://` 주소에 `Upgrade: h2c` 를 붙이는데 Node 개발 서버가 그것을 웹소켓 업그레이드로 받아 연결을 붙잡아, 로컬에서 10초 시간 초과가 났습니다(고친 뒤 0.22초).
+  - 주소는 `admin.site-check.*-url` 이고 기본값은 운영 주소, `local` 프로파일은 개발 서버(3000 · 4000 · 4100 · 4200 · 4300)입니다. 60초 담아 두고 `AdminWarmup` 이 5분마다(`admin.keep-warm.sites-ms`) 다시 점검합니다. 공개 주소만 다루므로 둘러보기도 같은 값을 받습니다(`markOnly`).
 - **DB 접속 정보가 없어도 서비스는 떠야 합니다.** `DataSourceAutoConfiguration` 을 제외해 `ADMIN_DB_URL` 이 비어 있어도 기동되고 `/admin/status` 와 `/admin/services` 가 동작한다.
 - **표가 없거나 권한이 없어도 502 로 무너지지 않습니다.** `to_regclass` 로 표 존재 여부를 먼저 본 뒤 `has_table_privilege(current_user, ..., 'SELECT')` 를 확인한다(없는 표에 바로 `has_table_privilege` 를 부르면 오류).
 - **민감 컬럼은 SQL 에서 아예 조회하지 않습니다.**
@@ -95,6 +100,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
 | `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 17개를 일꾼 넷이 나눠 셈) |
 | `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림 · 스키마별 · 큰 표 15개 · 연결(계정 · 프로그램별) · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 30초 캐시, 2분마다 뒤에서 다시 읽음. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글 가림 |
+| `GET /admin/sites?refresh=` | 로그인 | 운영 사이트 점검 — 다섯 정적 사이트의 상태(`OK` · `HUB_FALLBACK` · `MARKER_MISSING` · `ASSET_MISSING` · `NOT_FOUND` · `HTTP_ERROR` · `UNREACHABLE`) · 응답 시간 · 스크립트 파일 · 마지막 배포 시각 · 인증서 남은 날 · 경고. 60초 캐시, 5분마다 뒤에서 다시 점검. DB 를 쓰지 않음 |
 | `GET /admin/data/tables` | 로그인 | 데이터 관리 표 목록(60초 캐시). 회원 표 · API 키 표는 없음 |
 | `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |
 | `GET /admin/visits?days=14` | 로그인 | 사이트 접속 현황 — 오늘 · 기간 열람과 방문자, 일별 추세, 사이트별, 폰 비율, 로그인 화면 본 수 |

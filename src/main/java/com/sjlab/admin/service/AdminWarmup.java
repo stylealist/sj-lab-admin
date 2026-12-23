@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
  * </ul>
  * 일정은 일을 맡기기만 하고 기다리지 않는다. 같은 값을 이미 채우고 있으면 겹쳐 돌리지 않는다({@link StaleCache}).
  * 2분마다 드는 DB 일은 배치 표 17개의 추정 건수 · 최근 적재 시각과 회원 · OpenAPI · 접속 요약 조회다.
+ * 운영 사이트 점검(2026-12-23)은 DB 를 쓰지 않고 5분마다 다섯 사이트를 받아 본다.
  * DB 상태판(2026-12-23)도 같은 2분 주기에 다시 읽는다. 카탈로그 · 통계 뷰만 읽지만 DB 가 바쁠 때 몇 초가 걸려서다.
  *
  * <p>서비스 상태는 미리 채우지 않는다. 기동 직후에는 자기 자신이 Eureka 목록에 아직 없어
@@ -26,14 +27,17 @@ public class AdminWarmup {
     private final AdminService adminService;
     private final DataBrowseService dataBrowseService;
     private final DbHealthService dbHealthService;
+    private final SiteCheckService siteCheckService;
 
     public AdminWarmup(
             AdminService adminService,
             DataBrowseService dataBrowseService,
-            DbHealthService dbHealthService) {
+            DbHealthService dbHealthService,
+            SiteCheckService siteCheckService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.dbHealthService = dbHealthService;
+        this.siteCheckService = siteCheckService;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -41,6 +45,15 @@ public class AdminWarmup {
         adminService.warm();
         dataBrowseService.warm();
         dbHealthService.warm();
+        siteCheckService.warm();
+    }
+
+    /** 운영 사이트 점검(2026-12-23)은 5분마다 한다. 다섯 사이트 첫 화면 + 스크립트 하나씩이라 가볍다. */
+    @Scheduled(
+            initialDelayString = "${admin.keep-warm.sites-ms:300000}",
+            fixedDelayString = "${admin.keep-warm.sites-ms:300000}")
+    public void keepSitesWarm() {
+        siteCheckService.warm();
     }
 
     @Scheduled(

@@ -6,3 +6,12 @@ eureka:
       defaultZone: http://localhost:8761/eureka
   instance:
     instance-id: ${spring.application.name}:${spring.application.instance_id:${random.value}}
+
+# 운영 사이트 점검(2026-12-23): 로컬에서는 각 개발 서버를 본다. 운영 기본값은 SiteCheckService 에 있다.
+admin:
+  site-check:
+    hub-url: http://localhost:3000/
+    map-url: http://localhost:4000/
+    openapi-url: http://localhost:4100/
+    estate-url: http://localhost:4200/
+    admin-url: http://localhost:4300/
