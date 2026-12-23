@@ -6,6 +6,7 @@ import com.sjlab.admin.auth.AuthUser;
 import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
 import com.sjlab.admin.service.DbHealthService;
+import com.sjlab.admin.service.EstateCalendarService;
 import com.sjlab.admin.service.FacilityRepairService;
 import com.sjlab.admin.service.SiteCheckService;
 import com.sjlab.admin.service.KeyPolicyService;
@@ -59,6 +60,7 @@ public class AdminController {
     private final DbHealthService dbHealthService;
     private final SiteCheckService siteCheckService;
     private final FacilityRepairService facilityRepairService;
+    private final EstateCalendarService estateCalendarService;
 
     public AdminController(
             AdminService adminService,
@@ -70,7 +72,8 @@ public class AdminController {
             KeyPolicyService keyPolicyService,
             DbHealthService dbHealthService,
             SiteCheckService siteCheckService,
-            FacilityRepairService facilityRepairService) {
+            FacilityRepairService facilityRepairService,
+            EstateCalendarService estateCalendarService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -81,6 +84,7 @@ public class AdminController {
         this.dbHealthService = dbHealthService;
         this.siteCheckService = siteCheckService;
         this.facilityRepairService = facilityRepairService;
+        this.estateCalendarService = estateCalendarService;
     }
 
     /**
@@ -344,6 +348,19 @@ public class AdminController {
             @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = facilityRepairService.getStatus(refresh && admin);
+        return admin ? data : TourMasker.markOnly(data);
+    }
+
+    /**
+     * 실거래 수집 달력(2026-12-23): 실거래 표 여덟 개의 거래 연월별 건수 · 빠진 달 · 적게 들어온 달 · 멈춘 수집.
+     * 화면은 기다리지 않는다(마지막으로 센 값). 새로 고침은 관리자만, 최근 두 해를 뒤에서 다시 센다. 공개 자료의 건수라 둘러보기도 같은 값이다.
+     */
+    @GetMapping("/estate-calendar")
+    public Map<String, Object> estateCalendar(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = estateCalendarService.getCalendar(refresh && admin);
         return admin ? data : TourMasker.markOnly(data);
     }
 
