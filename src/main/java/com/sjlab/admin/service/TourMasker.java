@@ -250,6 +250,42 @@ public final class TourMasker {
         return result;
     }
 
+    /**
+     * 배포 · 가동 현황(2026-12-23): 노드 이름과 Eureka 인스턴스 이름(내부 주소가 들어 있다)을 가린다.
+     * 판 · 가동 시간 · 재시작 · 메모리 숫자는 그대로다. 원본(캐시)은 고치지 않는다.
+     */
+    public static Map<String, Object> deploys(Map<String, Object> source) {
+        Map<String, Object> result = new LinkedHashMap<>(source);
+        Map<String, String> nodes = new LinkedHashMap<>();
+        int instance = 0;
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : rows(source.get("items"))) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            boolean eureka = "Eureka".equals(row.get("kind"));
+            List<Map<String, Object>> pods = new ArrayList<>();
+            for (Map<String, Object> pod : rows(row.get("pods"))) {
+                Map<String, Object> podCopy = new LinkedHashMap<>(pod);
+                Object node = podCopy.get("node");
+                if (node != null) {
+                    podCopy.put("node", nodes.computeIfAbsent(String.valueOf(node), k -> "노드 " + (nodes.size() + 1)));
+                }
+                if (eureka) {
+                    podCopy.put("name", "instance-" + (++instance));
+                }
+                pods.add(podCopy);
+            }
+            if (row.containsKey("pods")) {
+                copy.put("pods", pods);
+            }
+            items.add(copy);
+        }
+        if (source.containsKey("items")) {
+            result.put("items", items);
+        }
+        result.put("masked", true);
+        return result;
+    }
+
     public static Map<String, Object> markOnly(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>(source);
         result.put("masked", true);

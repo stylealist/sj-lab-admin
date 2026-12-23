@@ -22,6 +22,7 @@ SJ-LAB 플랫폼 **관리자 페이지 조회 API** 서비스입니다.
 | `GET /admin/openapi?days=14` | 로그인 | `api` 스키마 기준 API 키 · 일별 호출량 · API별 응답시간/오류율 |
 | `GET /admin/estate-calendar?refresh=` | 로그인 | 실거래 수집 달력 — 아파트 · 오피스텔 · 연립다세대 · 단독다가구 매매 · 전월세를 거래 연월마다 센 값, 빠진 달 · 적게 들어온 달 · 수집 멈춤 경고. 일주일에 한 번(과 서버가 뜬 직후) 전 기간, 3시간마다 최근 두 해를 뒤에서 셈 |
 | `GET /admin/facility-repairs?refresh=` | 로그인 | 시설물 보수 처리 현황 — 현장조사에서 보수 필요로 올라온 시설물의 내업 상태별 건수 · 완료율 · 평균 처리 기간 · 시군구별 · 최근 12개월 · 목록 · 경고. 권한 스크립트(`sj-lab/db/admin/admin_grant_facility_read.sql`)를 실행한 뒤에 보임 |
+| `GET /admin/deploys?refresh=` | 로그인 | 배포 · 가동 현황 — 서비스마다 지금 떠 있는 판(이미지 태그) · 가동 시간 · 재시작 횟수 · 마지막 종료 이유(OOMKilled 등) · 메모리 사용량과 한도 · 경고. 쿠버네티스 API 를 읽기 전용으로 읽고, 클러스터 밖이면 Eureka 등록 시각만 보임. DB 를 쓰지 않음 |
 | `GET /admin/sites?refresh=` | 로그인 | 운영 사이트 점검 — 다섯 사이트가 제 화면으로 뜨는지(허브 화면이 대신 나오는지) · 스크립트 파일 · 응답 시간 · 마지막 배포 시각 · https 인증서 남은 날 · 경고. DB 를 쓰지 않음 |
 | `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림(`relpages`) · 스키마별 · 큰 표 15개 · 계정별 연결 수 · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 다른 계정의 쿼리는 `pg_read_all_stats` 권한(`sj-lab/db/admin/admin_grant_read_all_stats.sql`)을 준 뒤에 보임 |
 | `GET /admin/batches` | 로그인 | `estate` · `map` · `qfield` 수집 표별 건수 및 최근 적재 시각 |

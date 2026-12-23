@@ -82,6 +82,13 @@ mvnw.cmd test                                                 # 스모크 + 권�
   - **DB 가 식어 있으면 30초를 넘깁니다**(2026-12-23 권한 실행 직후 실측: 처음 두 번 30초 초과로 실패, 그다음 1초 · 바쁠 때 17초). 그래서 질의 제한을 90초로 둡니다.
   - **다시 읽기가 실패해도 잘 읽은 값을 지우지 않습니다.** `StaleCache` 는 실패 결과(`QUERY_FAILED`)도 그대로 담아 5분 동안 빈 화면이 되므로, 서비스가 마지막으로 잘 읽은 값(`lastGood`)을 들고 있다가 그 값에 "방금 다시 읽기가 실패했습니다" 경고를 맨 앞에 붙이고 `stale:true` 로 줍니다. 잘 읽은 적이 없을 때만 `QUERY_FAILED` 입니다.
   - 집계(상태별 · 현장 상태별 · 시군구별 · 최근 12개월 · 기한 넘김 · 오래 기다린 미완료 14일)는 `summarize` 가 줄 목록으로 냅니다(DB 없이 시험한다).
+- **배포 · 가동 현황(`GET /admin/deploys`, `DeployStatusService` + `KubeClient`, 2026-12-23 사용자 요청: 관리자 후보 4번)은 쿠버네티스 API 를 읽습니다.** DB 를 쓰지 않습니다.
+  - 서비스(Deployment · StatefulSet, 거기 안 걸린 파드는 app 이름표로 묶음)마다 지금 떠 있는 판(이미지 태그) · 바꾸는 중인 판 · 가동 시간 · 재시작 횟수 · 마지막 종료 이유(OOMKilled 등)와 시각 · 기다리는 이유(CrashLoopBackOff 등) · 메모리 사용량과 한도를 줍니다. 같은 날 운영 노드가 메모리 부족으로 멈추고 이 서버 배포가 몇 번 멈췄는데 관리자 페이지에서 알 길이 없었습니다.
+  - **권한은 sj-lab-k8s-manifests 의 `sj-lab-admin/templates/rbac.yaml` 이 줍니다**(전용 서비스 계정 + 자기 네임스페이스 안의 읽기 전용 Role: pods · deployments · statefulsets · metrics.k8s.io pods 의 get · list). Secret · ConfigMap 은 넣지 않았습니다. 출입증은 파드에 붙는 서비스 계정 파일을 부를 때마다 다시 읽습니다(쿠버네티스가 바꿔 씀).
+  - **파드 목록에는 환경변수 값까지 함께 옵니다.** 정해 둔 칸만 골라 담고 env 는 응답에 옮기지 않습니다(`DeployStatusServiceTest` 가 확인). 이미지 주소도 저장소 이름과 태그만 떼어 레지스트리 주소를 싣지 않습니다.
+  - **클러스터 밖(로컬)이거나 권한이 없으면 Eureka 등록 시각만** 줍니다(`source=eureka`, `reason` = `NOT_IN_CLUSTER` · `NO_PERMISSION` · `API_FAILED`). Deployment · StatefulSet 을 못 읽으면 `failed_parts` 에 적고 파드만으로 묶습니다. metrics-server 가 없으면 `metrics_ready:false` 이고 메모리 사용량만 빕니다.
+  - 판단: 배포가 시간 안에 안 끝남(`ProgressDeadlineExceeded`) · 저절로 안 풀리는 기다림 · 준비된 서버 0 · 24시간 안 OOMKilled · 메모리 한도의 95% 이상은 위험, 바꾸는 중 · 24시간 안 다른 재시작 · 85% 이상 · 일부만 준비 · 5분 넘은 Pending · Evicted 는 주의입니다. 메모리 합계 비율은 한도가 있는 서비스끼리만 견줍니다(`memory_used_limited_bytes`).
+  - 20초 담아 두고 만료 뒤 5분까지는 먼저 줍니다. 미리 채우지 않습니다(API 네 번, 0.3초 안팎). 둘러보기는 `TourMasker.deploys` 가 노드 이름과 Eureka 인스턴스 이름(내부 주소가 들어 있다)을 가립니다.
 - **운영 사이트 점검(`GET /admin/sites`, `SiteCheckService`, 2026-12-23 사용자 요청: 관리자 후보 2번)은 DB 를 쓰지 않습니다.** 다섯 정적 사이트의 첫 화면을 받아 봅니다.
   - **판단은 `sj-lab/scripts/check-prod-sites.ps1` 과 같습니다.** 사이트마다 정해 둔 표식이 본문에 있어야 정상이고, 하위 사이트 주소에 허브 제목(`<title>SJ-LAB</title>`)이 나오면 `HUB_FALLBACK` 입니다(허브 배포가 하위 폴더를 지우면 nginx 폴백 때문에 404 가 아니라 허브가 200 으로 온다). **표식을 바꾸면 두 곳을 함께 고칠 것.** 운영 빌드는 속성 따옴표를 떼므로 `" || "` 로 두 꼴을 함께 받습니다.
   - 스크립트에 없던 세 가지를 더 봅니다. 첫 화면이 부르는 같은 서버의 스크립트 하나(번들 우선)를 `HEAD` 로 받아 보고(`ASSET_MISSING`), `Last-Modified` 로 마지막 배포 시각을, https 인증서 남은 날(21일 아래 주의 · 7일 아래 위험)을 알립니다.
@@ -117,6 +124,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림 · 스키마별 · 큰 표 15개 · 연결(계정 · 프로그램별) · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 30초 캐시, 2분마다 뒤에서 다시 읽음. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글 가림 |
 | `GET /admin/estate-calendar?refresh=` | 로그인 | 실거래 수집 달력 — 실거래 표 여덟 개의 거래 연월별 건수 · 빠진 달 · 적게 들어온 달 · 수집 멈춤 · 경고. 마지막으로 센 값을 바로 줌(전 기간 일주일에 한 번 · 최근 두 해 3시간마다, 세는 중이면 `counting:true`). 새로 고침은 관리자만, 최근 두 해를 뒤에서 다시 셈 |
 | `GET /admin/facility-repairs?refresh=` | 로그인 | 시설물 보수 처리 현황 — 보수 필요 시설물 수 · 상태별(미완료 · 접수 · 처리중 · 보류 · 완료) · 완료율 · 평균 처리 기간 · 현장 상태별 · 시군구별 · 최근 12개월 · 목록 · 경고(계획일 넘김 · 14일 넘은 미완료 · 보류). 5분 캐시, 10분마다 뒤에서 다시 읽음. 권한 없으면 `NO_PRIVILEGE` |
+| `GET /admin/deploys?refresh=` | 로그인 | 배포 · 가동 현황 — 서비스마다 지금 떠 있는 판(이미지 태그) · 바꾸는 중인 판 · 가동 시간 · 재시작 · 마지막 종료 이유와 시각 · 메모리 사용량과 한도 · 경고. 쿠버네티스 API(읽기 전용 Role), 클러스터 밖이면 Eureka 등록 시각만(`source=eureka`). 20초 캐시. 둘러보기는 노드 · 인스턴스 이름 가림 |
 | `GET /admin/sites?refresh=` | 로그인 | 운영 사이트 점검 — 다섯 정적 사이트의 상태(`OK` · `HUB_FALLBACK` · `MARKER_MISSING` · `ASSET_MISSING` · `NOT_FOUND` · `HTTP_ERROR` · `UNREACHABLE`) · 응답 시간 · 스크립트 파일 · 마지막 배포 시각 · 인증서 남은 날 · 경고. 60초 캐시, 5분마다 뒤에서 다시 점검. DB 를 쓰지 않음 |
 | `GET /admin/data/tables` | 로그인 | 데이터 관리 표 목록(60초 캐시). 회원 표 · API 키 표는 없음 |
 | `GET /admin/data/rows?table=&page=&q=&year=&month=&sgg_cd=&missing_coord=` | 로그인 | 고른 표의 줄. 한 쪽 50줄. 쪽 번호용 `total_count` · `total_more` · `last_page` 를 함께 준다(1만 줄 = 200쪽까지만 센다). 실거래는 연도 · 월을 비우면 가장 최근 거래월, 시군구를 비우면 전국이고 최근 거래부터(`deal_day desc, id desc`) 준다. 단지 표는 이름 · 키를 인덱스로 찾고, 주소 검색은 `estate_complex_search_trgm.sql` 인덱스가 있을 때만 한다. 좌표 없는 단지는 `geocode_status` 인덱스로 읽음. 둘러보기는 이름 · 주소 · 좌표 · 전화 가림 |

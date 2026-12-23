@@ -7,6 +7,7 @@ import com.sjlab.admin.service.AdminService;
 import com.sjlab.admin.service.DataBrowseService;
 import com.sjlab.admin.service.DbHealthService;
 import com.sjlab.admin.service.EstateCalendarService;
+import com.sjlab.admin.service.DeployStatusService;
 import com.sjlab.admin.service.FacilityRepairService;
 import com.sjlab.admin.service.SiteCheckService;
 import com.sjlab.admin.service.KeyPolicyService;
@@ -61,6 +62,7 @@ public class AdminController {
     private final SiteCheckService siteCheckService;
     private final FacilityRepairService facilityRepairService;
     private final EstateCalendarService estateCalendarService;
+    private final DeployStatusService deployStatusService;
 
     public AdminController(
             AdminService adminService,
@@ -73,7 +75,8 @@ public class AdminController {
             DbHealthService dbHealthService,
             SiteCheckService siteCheckService,
             FacilityRepairService facilityRepairService,
-            EstateCalendarService estateCalendarService) {
+            EstateCalendarService estateCalendarService,
+            DeployStatusService deployStatusService) {
         this.adminService = adminService;
         this.dataBrowseService = dataBrowseService;
         this.authClient = authClient;
@@ -85,6 +88,7 @@ public class AdminController {
         this.siteCheckService = siteCheckService;
         this.facilityRepairService = facilityRepairService;
         this.estateCalendarService = estateCalendarService;
+        this.deployStatusService = deployStatusService;
     }
 
     /**
@@ -197,6 +201,19 @@ public class AdminController {
         boolean admin = isAdmin(authorization);
         Map<String, Object> data = adminService.getServiceStatuses(refresh && admin);
         return admin ? data : TourMasker.services(data);
+    }
+
+    /**
+     * 배포 · 가동 현황(2026-12-23): 서비스마다 지금 떠 있는 판(이미지 태그) · 가동 시간 · 재시작 · 마지막 종료 이유 · 메모리.
+     * 쿠버네티스 API 를 읽고, 클러스터 밖이면 Eureka 등록 시각만 준다. 둘러보기는 노드 · 인스턴스 이름을 가린다.
+     */
+    @GetMapping("/deploys")
+    public Map<String, Object> deploys(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        boolean admin = isAdmin(authorization);
+        Map<String, Object> data = deployStatusService.getStatus(refresh && admin);
+        return admin ? data : TourMasker.deploys(data);
     }
 
     @GetMapping("/members")
