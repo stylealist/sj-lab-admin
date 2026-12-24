@@ -283,6 +283,11 @@
                        to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
                 from map.market
             </when>
+            <when test="kind == 'mart'">
+                select count(*)::bigint as row_count,
+                       to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+                from map.mart
+            </when>
             <when test="kind == 'daycare'">
                 select count(*)::bigint as row_count,
                        to_char(max(coalesce(updated_at, created_at)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at

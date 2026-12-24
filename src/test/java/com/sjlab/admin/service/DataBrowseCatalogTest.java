@@ -17,6 +17,7 @@ class DataBrowseCatalogTest {
         assertNotNull(DataBrowseCatalog.find("estate.apt_complex"));
         assertNotNull(DataBrowseCatalog.find("estate.offi_complex"));
         assertNotNull(DataBrowseCatalog.find("map.school"));
+        assertNotNull(DataBrowseCatalog.find("map.mart"));
         assertNull(DataBrowseCatalog.find("member.estate_favorite"));
         assertNull(DataBrowseCatalog.find("api.openapi_api_key"));
         assertNull(DataBrowseCatalog.find("estate.apt_complex;drop"));

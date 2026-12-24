@@ -187,7 +187,7 @@ public final class TourMasker {
 
     private static final String[] HIDE_IN_DATA = {
             "apt_nm", "offi_nm", "umd_nm", "jibun", "road_nm", "road_addr", "sgg_nm",
-            "school_nm", "park_nm", "library_nm", "market_nm", "daycare_nm",
+            "school_nm", "park_nm", "library_nm", "market_nm", "bplc_nm", "daycare_nm",
             "fclty_nm", "adres", "rn_adres", "duty_name", "duty_addr", "duty_tel1",
             "cctv_name", "stop_name", "city_name", "lnmadr", "rdnmadr", "signgu_nm",
             "lon", "lat", "coordx", "coordy", "wgs84_lon", "wgs84_lat", "x", "y",

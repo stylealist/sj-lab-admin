@@ -171,6 +171,8 @@ public final class DataBrowseCatalog {
                 cols("library_id", "번호", "library_nm", "이름", "library_se", "종류", "signgu_nm", "시군구", "rdnmadr", "도로명", "lon", "경도", "lat", "위도")));
         list.add(map("map.market", "전통시장", "market_nm", List.of("market_nm", "lnmadr", "rdnmadr"), "market_id",
                 cols("market_id", "번호", "market_nm", "이름", "market_se", "종류", "lnmadr", "지번", "rdnmadr", "도로명", "lon", "경도", "lat", "위도")));
+        list.add(map("map.mart", "대형마트·백화점", "bplc_nm", List.of("bplc_nm", "rdnmadr", "lnmadr"), "mng_no",
+                cols("mng_no", "관리번호", "bplc_nm", "점포명", "bzstat_se_nm", "업태", "stor_se_nm", "규모", "dtl_sals_stts_nm", "영업상태", "rdnmadr", "도로명", "lnmadr", "지번", "phone_number", "전화", "lon", "경도", "lat", "위도")));
         list.add(map("map.daycare", "어린이집", "daycare_nm", List.of("daycare_nm", "rdnmadr"), "daycare_id",
                 cols("daycare_id", "번호", "daycare_nm", "이름", "daycare_se", "종류", "oper_status", "운영", "rdnmadr", "주소", "lon", "경도", "lat", "위도")));
 

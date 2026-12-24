@@ -106,6 +106,7 @@ class TourMaskerTest {
         Map<String, Object> src = row(
                 "rows", List.of(row(
                         "apt_nm", "은마",
+                        "bplc_nm", "현대백화점 판교점",
                         "jibun", "316",
                         "lon", 127.06,
                         "deal_amount", 150000,
@@ -114,6 +115,7 @@ class TourMaskerTest {
         @SuppressWarnings("unchecked") List<Map<String, Object>> masked =
                 (List<Map<String, Object>>) out.get("rows");
         assertEquals(TourMasker.HIDDEN, masked.get(0).get("apt_nm"));
+        assertEquals(TourMasker.HIDDEN, masked.get(0).get("bplc_nm"));
         assertEquals(TourMasker.HIDDEN, masked.get(0).get("jibun"));
         assertEquals(TourMasker.HIDDEN, masked.get(0).get("lon"));
         assertEquals(150000, masked.get(0).get("deal_amount"));

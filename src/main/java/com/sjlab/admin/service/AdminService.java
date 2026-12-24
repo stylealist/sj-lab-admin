@@ -44,6 +44,7 @@ public class AdminService {
             new MapTableSpec("park", "map.park", "도시공원", "공공데이터 표준"),
             new MapTableSpec("library", "map.library", "도서관", "공공데이터 표준"),
             new MapTableSpec("market", "map.market", "전통시장", "공공데이터 표준"),
+            new MapTableSpec("mart", "map.mart", "대형마트·백화점", "행정안전부 대규모점포"),
             new MapTableSpec("daycare", "map.daycare", "어린이집", "공공데이터 표준")
     );
 

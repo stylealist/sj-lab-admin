@@ -30,6 +30,7 @@ mvnw.cmd test                                                 # 스모크 + 권�
 
 ## 반드시 지킬 것
 
+- **새 지도 · 주변시설 레이어(`map.*`)가 추가되면 같은 작업에서 여기도 함께 등록할 것**(2026-12-24 사용자 지정) — `AdminService.MAP_TABLES`, `AdminMapper.xml`(`selectMapTableStats`), `DataBrowseCatalog.java`, `TourMasker.HIDE_IN_DATA`(이름·주소·전화 컬럼 마스킹). 전체 체크리스트는 `sj-lab/docs/layer-add-checklist.md`, 검증은 `python C:\developer\workspace\sj-lab\scripts\check-layer-sync.py`.
 - **조회 전용입니다.** `AdminDataSourceConfig` 가 커넥션을 `readOnly=true` 로 엽니다. 쓰기 기능을 넣기 전에는 반드시 사용자 확인을 받을 것.
   - **예외는 접속 기록 하나다**(2026-12-18 사용자 확인: "관리자 서버에 접속 기록만 쓰기 허용"). `VisitRecorder` 가 같은 접속 정보로 **작은 쓰기 전용 풀**(`admin-visit-pool`, 최대 2)을 따로 열어 `stats.site_visit` 에 **INSERT 만** 한다. 조회 풀은 그대로 읽기 전용이다. 이 풀로 다른 표에 쓰지 말 것.
   - **아이디 · IP 를 함께 남긴다**(2026-12-18 사용자 지정: "ip와 아이디 모두 남겨줘 90일뒤 지우지말고 지우는건 관리자가 직접"). `username`(로그인한 사람) · `client_ip`(X-Forwarded-For 첫 값) 칸은 `sj-lab/db/stats/stats_site_visit_identity.sql` 이 더한다. 칸이 없으면 예전처럼 익명 값만 적는다(60초마다 다시 본다).
