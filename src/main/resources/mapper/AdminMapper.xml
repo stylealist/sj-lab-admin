@@ -52,6 +52,25 @@
         group by username
     </select>
 
+    <!-- 사진 · 동영상: 바이너리 칸(content)은 읽지 않는다. 지운 것(use_yn='n')은 세지 않는다. -->
+    <select id="selectReviewFileByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(reg_date), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_review_file
+        where use_yn = 'y'
+        group by username
+    </select>
+
+    <!-- 본 매물: 중개사 이름 · 전화 · 들은 말 칸은 읽지 않는다. -->
+    <select id="selectReviewListingByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               to_char(max(coalesce(update_at, reg_date)), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_review_listing
+        group by username
+    </select>
+
     <select id="selectPlanByUser" resultType="map">
         select username,
                count(*)::bigint as cnt,
@@ -204,6 +223,10 @@
             <when test="kind == 'apt_trade'">estate.apt_trade</when>
             <when test="kind == 'apt_rent'">estate.apt_rent</when>
             <when test="kind == 'offi_trade'">estate.offi_trade</when>
+            <when test="kind == 'rh_trade'">estate.rh_trade</when>
+            <when test="kind == 'rh_rent'">estate.rh_rent</when>
+            <when test="kind == 'sh_trade'">estate.sh_trade</when>
+            <when test="kind == 'sh_rent'">estate.sh_rent</when>
             <otherwise>estate.offi_rent</otherwise>
         </choose>
         where deal_year is not null
@@ -218,16 +241,33 @@
             <when test="kind == 'apt_trade'">estate.apt_trade</when>
             <when test="kind == 'apt_rent'">estate.apt_rent</when>
             <when test="kind == 'offi_trade'">estate.offi_trade</when>
+            <when test="kind == 'rh_trade'">estate.rh_trade</when>
+            <when test="kind == 'rh_rent'">estate.rh_rent</when>
+            <when test="kind == 'sh_trade'">estate.sh_trade</when>
+            <when test="kind == 'sh_rent'">estate.sh_rent</when>
             <otherwise>estate.offi_rent</otherwise>
         </choose>
         where deal_year = #{dealYear} and deal_month = #{dealMonth}
     </select>
 
+    <!-- 아파트 4.5만 · 오피스텔 2만 줄이라 끝까지 센다. 연립다세대(26만 줄)는 여기서 세지 않는다 — 2분마다 5~18초가 든다(2026-12-24 실측). -->
     <select id="selectComplexBatchStats" resultType="map">
         select count(*)::bigint as total_rows,
                count(geom)::bigint as geocoded_rows,
                to_char(max(reg_date), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
-        from estate.apt_complex
+        from
+        <choose>
+            <when test="kind == 'offi_complex'">estate.offi_complex</when>
+            <otherwise>estate.apt_complex</otherwise>
+        </choose>
+    </select>
+
+    <!-- 내업 기록: 담당자 이름 · 전화 칸은 읽지 않는다. -->
+    <select id="selectOfficeWorkBatchStats" resultType="map">
+        select count(*)::bigint as row_count,
+               count(*) filter (where use_yn = 'y')::bigint as active_count,
+               to_char(max(coalesce(update_at, reg_date)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+        from map.facility_office_work
     </select>
 
     <!-- 표 이름은 파라미터 치환(${}) 대신 XML 고정 분기(<choose>)만 사용한다. -->

@@ -27,6 +27,12 @@ public interface AdminMapper {
 
     List<Map<String, Object>> selectReviewByUser();
 
+
+    List<Map<String, Object>> selectReviewFileByUser();
+
+
+    List<Map<String, Object>> selectReviewListingByUser();
+
     List<Map<String, Object>> selectPlanByUser();
 
     List<Map<String, Object>> selectKakaoByUser();
@@ -58,7 +64,9 @@ public interface AdminMapper {
             @Param("dealYear") int dealYear,
             @Param("dealMonth") int dealMonth);
 
-    Map<String, Object> selectComplexBatchStats();
+    Map<String, Object> selectComplexBatchStats(@Param("kind") String kind);
+
+    Map<String, Object> selectOfficeWorkBatchStats();
 
     Map<String, Object> selectMapTableBatchStats(@Param("kind") String kind);
 

@@ -151,6 +151,100 @@ public final class DataBrowseCatalog {
                         "deposit", "보증금(만원)",
                         "monthly_rent", "월세(만원)")));
 
+        // 연립다세대 · 단독다가구(2026-12-24). 임장 노트의 빌라 탭이 쓰는 표인데 여기서 빠져 있었다.
+        // 단독다가구는 단지 표가 없다(읍면동 대표 핀) — 거래 표만 둔다. 이름 칸이 없어 동으로 찾는다.
+        list.add(complex(
+                "estate.rh_complex",
+                "연립다세대 단지 · 좌표",
+                "mhouse_nm",
+                List.of("mhouse_nm", "jibun", "road_addr", "umd_nm", "rh_seq", "sgg_nm"),
+                "rh_seq",
+                cols(
+                        "rh_seq", "단지 키",
+                        "mhouse_nm", "이름",
+                        "house_type", "유형",
+                        "sgg_cd", "시군구",
+                        "sgg_nm", "시군구 이름",
+                        "umd_nm", "동",
+                        "jibun", "지번",
+                        "road_addr", "도로명",
+                        "build_year", "건축년도",
+                        "lon", "경도",
+                        "lat", "위도",
+                        "pnu", "필지번호",
+                        "geocode_status", "좌표 상태",
+                        "trade_count", "매매",
+                        "rent_count", "전월세")));
+        list.add(trade(
+                "estate.rh_trade",
+                "연립다세대 매매 실거래",
+                "rh_trade",
+                "mhouse_nm",
+                cols(
+                        "id", "번호",
+                        "mhouse_nm", "이름",
+                        "house_type", "유형",
+                        "sgg_cd", "시군구",
+                        "umd_nm", "동",
+                        "jibun", "지번",
+                        "exclu_use_ar", "전용면적",
+                        "land_ar", "대지권면적",
+                        "floor", "층",
+                        "deal_day", "일",
+                        "deal_amount", "금액(만원)",
+                        "dealing_gbn", "거래",
+                        "cdeal_type", "해제")));
+        list.add(trade(
+                "estate.rh_rent",
+                "연립다세대 전월세 실거래",
+                "rh_rent",
+                "mhouse_nm",
+                cols(
+                        "id", "번호",
+                        "mhouse_nm", "이름",
+                        "house_type", "유형",
+                        "sgg_cd", "시군구",
+                        "umd_nm", "동",
+                        "jibun", "지번",
+                        "exclu_use_ar", "전용면적",
+                        "floor", "층",
+                        "deal_day", "일",
+                        "deposit", "보증금(만원)",
+                        "monthly_rent", "월세(만원)")));
+        list.add(trade(
+                "estate.sh_trade",
+                "단독다가구 매매 실거래",
+                "sh_trade",
+                "umd_nm",
+                cols(
+                        "id", "번호",
+                        "house_type", "유형",
+                        "sgg_cd", "시군구",
+                        "umd_nm", "동",
+                        "jibun", "지번",
+                        "total_floor_ar", "연면적",
+                        "plottage_ar", "대지면적",
+                        "build_year", "건축년도",
+                        "deal_day", "일",
+                        "deal_amount", "금액(만원)",
+                        "dealing_gbn", "거래",
+                        "cdeal_type", "해제")));
+        list.add(trade(
+                "estate.sh_rent",
+                "단독다가구 전월세 실거래",
+                "sh_rent",
+                "umd_nm",
+                cols(
+                        "id", "번호",
+                        "house_type", "유형",
+                        "sgg_cd", "시군구",
+                        "umd_nm", "동",
+                        "total_floor_ar", "연면적",
+                        "build_year", "건축년도",
+                        "deal_day", "일",
+                        "deposit", "보증금(만원)",
+                        "monthly_rent", "월세(만원)")));
+
         list.add(map("map.cctv_info", "도로 CCTV", "cctv_name", List.of("cctv_name"), "id",
                 cols("id", "번호", "cctv_name", "이름", "cctv_type", "종류", "coordx", "경도", "coordy", "위도")));
         list.add(map("map.bus_stop_info", "버스정류장", "stop_name", List.of("stop_name", "city_name", "stop_code"), "id",
@@ -191,6 +285,25 @@ public final class DataBrowseCatalog {
                         "project_name", "프로젝트",
                         "owner", "소유",
                         "use_yn", "사용",
+                        "update_at", "수정 시각")));
+        // 시설물 내업 기록(2026-12-24). 담당자 이름 · 전화 · 업체 · 계약 칸과 자유 글(작업 내용 · 비고)은 읽지 않는다.
+        list.add(new TableSpec(
+                "map.facility_office_work",
+                "현장 시설물",
+                "시설물 내업 기록",
+                "browse",
+                null,
+                List.of("total_id", "work_status"),
+                "work_id desc",
+                false,
+                cols(
+                        "work_id", "번호",
+                        "total_id", "시설물",
+                        "work_status", "상태",
+                        "plan_date", "계획일",
+                        "complete_date", "완료일",
+                        "use_yn", "사용",
+                        "reg_date", "등록 시각",
                         "update_at", "수정 시각")));
         return List.copyOf(list);
     }

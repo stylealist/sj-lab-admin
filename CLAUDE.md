@@ -31,6 +31,11 @@ mvnw.cmd test                                                 # 스모크 + 권�
 ## 반드시 지킬 것
 
 - **새 지도 · 주변시설 레이어(`map.*`)가 추가되면 같은 작업에서 여기도 함께 등록할 것**(2026-12-24 사용자 지정) — `AdminService.MAP_TABLES`, `AdminMapper.xml`(`selectMapTableStats`), `DataBrowseCatalog.java`, `TourMasker.HIDE_IN_DATA`(이름·주소·전화 컬럼 마스킹). 전체 체크리스트는 `sj-lab/docs/layer-add-checklist.md`, 검증은 `python C:\developer\workspace\sj-lab\scripts\check-layer-sync.py`.
+- **임장 노트 · 시설물관리에 표 · 매물 종류 · 회원 기록 · AI 색인이 새로 생겨도 같은 작업에서 여기에 넣을 것**(2026-12-24 사용자 지정). 넣는 자리(수집 현황 · 데이터 관리 · 회원 현황 · 외부 연동)와 두지 않기로 한 표는 `sj-lab/docs/feature-sync-checklist.md`, 검증은 `python C:\developer\workspace\sj-lab\scripts\check-feature-sync.py`(표 생성 스크립트의 `estate` · `map` · `member` 표를 이 저장소 코드가 읽는지 본다).
+  - **수집 현황에 2026-12-24 더한 것**: 연립다세대 · 단독다가구 실거래 4표, 오피스텔 단지(아파트 단지와 같이 좌표 비율까지 셈), 연립다세대 단지(`reltuples` 추정만. 26만 줄이라 다 세면 5초, 좌표 상태별로 나누면 18초였다), 시설물 내업 기록(`map.facility_office_work`, 사용 중 건수), 비슷한 단지 AI 색인(`AiIndexStatusService`). 합쳐 28줄이다.
+  - **AI 색인 줄은 DB 가 아니라 `fast-api-ai` 의 `/fast-api-ai/similar/status` 를 Eureka 로 찾아 읽는다**(`directRestTemplate`, 종류마다 한 줄, 묶음 이름 "AI 분석"). 서버가 없거나 답이 없으면 `UNAVAILABLE` 한 줄이다. 견줄 수 있는 단지 수라 총 적재 행(`total_rows`)에는 더하지 않는다.
+  - **데이터 관리에 2026-12-24 더한 것**: `estate.rh_complex` · `rh_trade` · `rh_rent` · `sh_trade` · `sh_rent`, `map.facility_office_work`. 연립다세대 단지는 주소 trgm 인덱스가 없어 주소 검색을 하지 않는다(이름 · 키 · 읍면동만). 이름 검색은 DB 가 식어 있으면 첫 번에 7초가 걸렸다. 내업 기록은 **번호 · 시설물 · 상태 · 날짜 칸만** 읽는다(담당자 · 부서 · 업체 · 계약번호 · 작업 내용 · 비고는 SELECT 에 넣지 않는다). 둘러보기에서 연립다세대 이름(`mhouse_nm`)도 가린다.
+  - **회원 현황에 2026-12-24 더한 것**: 임장 사진 · 영상(`member.estate_review_file`, `use_yn='y'` 만, 바이너리 칸은 읽지 않음)과 본 매물(`member.estate_review_listing`, 중개사 이름 · 전화 · 들은 말은 읽지 않음)의 사람별 건수. 표가 없으면 그 숫자만 0 이고 `tables` 에 없음으로 보인다.
 - **조회 전용입니다.** `AdminDataSourceConfig` 가 커넥션을 `readOnly=true` 로 엽니다. 쓰기 기능을 넣기 전에는 반드시 사용자 확인을 받을 것.
   - **예외는 접속 기록 하나다**(2026-12-18 사용자 확인: "관리자 서버에 접속 기록만 쓰기 허용"). `VisitRecorder` 가 같은 접속 정보로 **작은 쓰기 전용 풀**(`admin-visit-pool`, 최대 2)을 따로 열어 `stats.site_visit` 에 **INSERT 만** 한다. 조회 풀은 그대로 읽기 전용이다. 이 풀로 다른 표에 쓰지 말 것.
   - **아이디 · IP 를 함께 남긴다**(2026-12-18 사용자 지정: "ip와 아이디 모두 남겨줘 90일뒤 지우지말고 지우는건 관리자가 직접"). `username`(로그인한 사람) · `client_ip`(X-Forwarded-For 첫 값) 칸은 `sj-lab/db/stats/stats_site_visit_identity.sql` 이 더한다. 칸이 없으면 예전처럼 익명 값만 적는다(60초마다 다시 본다).
@@ -119,9 +124,9 @@ mvnw.cmd test                                                 # 스모크 + 권�
 | `GET /admin/me` | 로그인 | 로그인 계정명 및 관리자 여부 (`is_admin`, `view_mode`, `admin_source`) |
 | `GET /admin/overview?refresh=` | 로그인 | 서비스 · 회원 · OpenAPI · 배치 핵심 요약 |
 | `GET /admin/services?refresh=` | 로그인 | Eureka 등록 서비스 및 HTTP 응답 점검 (15초 캐시, 만료 뒤 5분까지는 담아 둔 값을 먼저 주고 뒤에서 다시 점검). 둘러보기는 내부 주소 가림 |
-| `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계 · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
+| `GET /admin/members` | 로그인 | 회원 활동 요약 · 회원별 집계(관심 · 임장 기록 · 계획 · 사진 · 영상 · 본 매물 · 메모 · 최근 본) · 최근 활동 20건. 둘러보기는 아이디 · 단지 가림 |
 | `GET /admin/openapi?days=14` | 로그인 | OpenAPI 키 요약 · 일별 호출량 · API별 순위 · 키 목록. 둘러보기는 키 주인 · 앞자리 · 이름 가림 |
-| `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 17개를 일꾼 넷이 나눠 셈) |
+| `GET /admin/batches?refresh=` | 로그인 | 수집 표별 건수 · 최신 적재 시각 · 상태 (60초 캐시, 2분마다 뒤에서 다시 셈, 만료 뒤 30분까지는 담아 둔 값을 먼저 줌. 표 25개를 일꾼 넷이 나눠 세고 비슷한 단지 AI 색인 3줄을 더함) |
 | `GET /admin/db?refresh=` | 로그인 | DB 상태판 — 크기 어림 · 스키마별 · 큰 표 15개 · 연결(계정 · 프로그램별) · 지금 도는 쿼리 · 잠금 대기 · 캐시 적중률 · 경고. 30초 캐시, 2분마다 뒤에서 다시 읽음. 둘러보기는 DB 계정 · 프로그램 이름 · 쿼리 글 가림 |
 | `GET /admin/estate-calendar?refresh=` | 로그인 | 실거래 수집 달력 — 실거래 표 여덟 개의 거래 연월별 건수 · 빠진 달 · 적게 들어온 달 · 수집 멈춤 · 경고. 마지막으로 센 값을 바로 줌(전 기간 일주일에 한 번 · 최근 두 해 3시간마다, 세는 중이면 `counting:true`). 새로 고침은 관리자만, 최근 두 해를 뒤에서 다시 셈 |
 | `GET /admin/facility-repairs?refresh=` | 로그인 | 시설물 보수 처리 현황 — 보수 필요 시설물 수 · 상태별(미완료 · 접수 · 처리중 · 보류 · 완료) · 완료율 · 평균 처리 기간 · 현장 상태별 · 시군구별 · 최근 12개월 · 목록 · 경고(계획일 넘김 · 14일 넘은 미완료 · 보류). 5분 캐시, 10분마다 뒤에서 다시 읽음. 권한 없으면 `NO_PRIVILEGE` |

@@ -18,6 +18,11 @@ class DataBrowseCatalogTest {
         assertNotNull(DataBrowseCatalog.find("estate.offi_complex"));
         assertNotNull(DataBrowseCatalog.find("map.school"));
         assertNotNull(DataBrowseCatalog.find("map.mart"));
+        // 빌라 탭 · 시설물 내업 표(2026-12-24)
+        assertNotNull(DataBrowseCatalog.find("estate.rh_complex"));
+        assertNotNull(DataBrowseCatalog.find("estate.rh_trade"));
+        assertNotNull(DataBrowseCatalog.find("estate.sh_rent"));
+        assertNotNull(DataBrowseCatalog.find("map.facility_office_work"));
         assertNull(DataBrowseCatalog.find("member.estate_favorite"));
         assertNull(DataBrowseCatalog.find("api.openapi_api_key"));
         assertNull(DataBrowseCatalog.find("estate.apt_complex;drop"));

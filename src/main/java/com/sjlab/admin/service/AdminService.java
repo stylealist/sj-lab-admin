@@ -50,6 +50,7 @@ public class AdminService {
 
     private final ObjectProvider<AdminMapper> mapperProvider;
     private final ServiceStatusService serviceStatusService;
+    private final AiIndexStatusService aiIndexStatusService;
 
     private final Executor queryExecutor;
     private final Executor refreshExecutor;
@@ -78,10 +79,12 @@ public class AdminService {
     public AdminService(
             ObjectProvider<AdminMapper> mapperProvider,
             ServiceStatusService serviceStatusService,
+            AiIndexStatusService aiIndexStatusService,
             @Qualifier("adminQueryExecutor") Executor queryExecutor,
             @Qualifier("adminRefreshExecutor") Executor refreshExecutor) {
         this.mapperProvider = mapperProvider;
         this.serviceStatusService = serviceStatusService;
+        this.aiIndexStatusService = aiIndexStatusService;
         this.queryExecutor = queryExecutor;
         this.refreshExecutor = refreshExecutor;
     }
@@ -284,6 +287,9 @@ public class AdminService {
         boolean reviewReady = isAccessible(mapper, "member.estate_review");
         boolean planReady = isAccessible(mapper, "member.estate_visit_plan");
         boolean kakaoReady = isAccessible(mapper, "member.estate_kakao");
+        // 임장 기록의 사진 · 동영상과 본 매물(2026-12-24). 임장 노트에 생긴 뒤 관리자에서 빠져 있었다.
+        boolean fileReady = isAccessible(mapper, "member.estate_review_file");
+        boolean listingReady = isAccessible(mapper, "member.estate_review_listing");
 
         Map<String, Boolean> tables = new LinkedHashMap<>();
         tables.put("estate_favorite", favReady);
@@ -292,6 +298,8 @@ public class AdminService {
         tables.put("estate_review", reviewReady);
         tables.put("estate_visit_plan", planReady);
         tables.put("estate_kakao", kakaoReady);
+        tables.put("estate_review_file", fileReady);
+        tables.put("estate_review_listing", listingReady);
 
         boolean anyReady = favReady || recentReady || noteReady || reviewReady || planReady || kakaoReady;
         if (!anyReady) {
@@ -307,6 +315,8 @@ public class AdminService {
         long reviewTotal = 0;
         long planTotal = 0;
         long kakaoLinkedTotal = 0;
+        long fileTotal = 0;
+        long listingTotal = 0;
 
         if (favReady) {
             for (Map<String, Object> row : safeList(() -> mapper.selectFavoriteByUser())) {
@@ -367,6 +377,25 @@ public class AdminService {
             }
         }
 
+        if (fileReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectReviewFileByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.fileCount = cnt;
+                user.touch(str(row.get("last_at")));
+                fileTotal += cnt;
+            }
+        }
+        if (listingReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectReviewListingByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.listingCount = cnt;
+                user.touch(str(row.get("last_at")));
+                listingTotal += cnt;
+            }
+        }
+
         List<Map<String, Object>> users = userMap.values().stream()
                 .sorted(Comparator.comparing((UserActivity u) -> u.lastActivityAt == null ? "" : u.lastActivityAt)
                         .reversed()
@@ -399,6 +428,8 @@ public class AdminService {
         summary.put("review_count", reviewTotal);
         summary.put("plan_count", planTotal);
         summary.put("kakao_linked_count", kakaoLinkedTotal);
+        summary.put("review_file_count", fileTotal);
+        summary.put("review_listing_count", listingTotal);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", true);
@@ -484,7 +515,7 @@ public class AdminService {
     }
 
     private Map<String, Object> collectBatchStatuses(AdminMapper mapper) {
-        // 표 17개를 차례로 세면 1초가 넘어 조회 일꾼 넷이 나눠 센다(2026-12-22). 순서는 아래 목록 그대로 둔다.
+        // 표 25개를 차례로 세면 1초가 넘어 조회 일꾼 넷이 나눠 센다(2026-12-22, 2026-12-24 에 17개 → 25개). 순서는 아래 목록 그대로 둔다.
         List<Supplier<Map<String, Object>>> tasks = new ArrayList<>();
 
         // 1) 부동산 실거래 (추정 건수 + 최신 월 적재 시각 — 전수 스캔 방지)
@@ -492,7 +523,14 @@ public class AdminService {
         tasks.add(() -> buildEstateTradeBatch(mapper, "apt_rent", "estate.apt_rent", "아파트 전월세 실거래"));
         tasks.add(() -> buildEstateTradeBatch(mapper, "offi_trade", "estate.offi_trade", "오피스텔 매매 실거래"));
         tasks.add(() -> buildEstateTradeBatch(mapper, "offi_rent", "estate.offi_rent", "오피스텔 전월세 실거래"));
-        tasks.add(() -> buildComplexBatch(mapper));
+        // 연립다세대 · 단독다가구도 임장 노트 탭으로 열려 있는데 여기서 빠져 있었다(2026-12-24).
+        tasks.add(() -> buildEstateTradeBatch(mapper, "rh_trade", "estate.rh_trade", "연립다세대 매매 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "rh_rent", "estate.rh_rent", "연립다세대 전월세 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "sh_trade", "estate.sh_trade", "단독다가구 매매 실거래"));
+        tasks.add(() -> buildEstateTradeBatch(mapper, "sh_rent", "estate.sh_rent", "단독다가구 전월세 실거래"));
+        tasks.add(() -> buildComplexBatch(mapper, "apt_complex", "estate.apt_complex", "아파트 단지 · 좌표"));
+        tasks.add(() -> buildComplexBatch(mapper, "offi_complex", "estate.offi_complex", "오피스텔 단지 · 좌표"));
+        tasks.add(() -> buildEstimatedComplexBatch(mapper, "estate.rh_complex", "연립다세대 단지 · 좌표"));
 
         // 2) 지도 · 주변시설 공공데이터 배치 (map 스키마)
         for (MapTableSpec spec : MAP_TABLES) {
@@ -501,6 +539,7 @@ public class AdminService {
 
         // 3) 현장조사 통합 뷰 (qfield 스키마 — 권한이 있을 때만 표시)
         tasks.add(() -> buildQfieldBatch(mapper));
+        tasks.add(() -> buildOfficeWorkBatch(mapper));
 
         List<CompletableFuture<Map<String, Object>>> futures = new ArrayList<>();
         for (Supplier<Map<String, Object>> task : tasks) {
@@ -510,6 +549,8 @@ public class AdminService {
         for (CompletableFuture<Map<String, Object>> future : futures) {
             items.add(future.join());
         }
+        // 4) AI 색인 (표가 아니라 fast-api-ai 서버 메모리. DB 를 읽지 않는다)
+        items.addAll(aiIndexStatusService.batchRows());
 
         long totalRows = 0;
         int okCount = 0;
@@ -520,7 +561,10 @@ public class AdminService {
             String state = str(item.get("status"));
             if ("OK".equals(state)) {
                 okCount++;
-                totalRows += num(item.get("row_count"));
+                // AI 색인의 단지 수는 표에 쌓인 건수가 아니라 합계에 넣지 않는다.
+                if (!AiIndexStatusService.DOMAIN.equals(item.get("domain"))) {
+                    totalRows += num(item.get("row_count"));
+                }
             } else if ("EMPTY".equals(state)) {
                 emptyCount++;
             } else {
@@ -575,16 +619,15 @@ public class AdminService {
         return item;
     }
 
-    private Map<String, Object> buildComplexBatch(AdminMapper mapper) {
-        String tableName = "estate.apt_complex";
-        Map<String, Object> item = baseBatchRow("부동산", tableName, "아파트 단지 · 좌표", "단지 동기화 + 지오코딩", false);
+    private Map<String, Object> buildComplexBatch(AdminMapper mapper, String kind, String tableName, String label) {
+        Map<String, Object> item = baseBatchRow("부동산", tableName, label, "단지 동기화 + 지오코딩", false);
         if (!isAccessible(mapper, tableName)) {
             item.put("status", "UNAVAILABLE");
             item.put("note", "표 없음 또는 조회 권한 없음");
             return item;
         }
         try {
-            Map<String, Object> stats = mapper.selectComplexBatchStats();
+            Map<String, Object> stats = mapper.selectComplexBatchStats(kind);
             long total = num(stats.get("total_rows"));
             long geocoded = num(stats.get("geocoded_rows"));
             double ratio = total > 0 ? Math.round((geocoded * 1000.0) / total) / 10.0 : 0.0;
@@ -592,6 +635,55 @@ public class AdminService {
             item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
             item.put("status", total > 0 ? "OK" : "EMPTY");
             item.put("note", String.format("좌표 보유 %,d건 (%.1f%%)", geocoded, ratio));
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    /**
+     * 연립다세대 단지 표는 26만 줄(350MB)이라 끝까지 세면 2분마다 5~18초가 든다(2026-12-24 실측).
+     * 건수만 통계로 어림하고 좌표 비율은 세지 않는다 — 진행률은 임장 노트 서버가 10분마다 따로 센다.
+     */
+    private Map<String, Object> buildEstimatedComplexBatch(AdminMapper mapper, String tableName, String label) {
+        Map<String, Object> item = baseBatchRow("부동산", tableName, label, "단지 동기화 + 지오코딩", true);
+        if (!isAccessible(mapper, tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "표 없음 또는 조회 권한 없음");
+            return item;
+        }
+        try {
+            Long est = mapper.selectTableRowEstimate(tableName);
+            long rows = est == null ? 0L : est;
+            item.put("row_count", rows);
+            item.put("status", rows > 0 ? "OK" : "EMPTY");
+            item.put("note", "추정 건수 (표가 커서 좌표 비율은 세지 않음)");
+        } catch (Exception e) {
+            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
+            item.put("status", "ERROR");
+            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
+        }
+        return item;
+    }
+
+    /** 시설물 내업 기록(웹에서 쌓는 표). 담당자 칸은 읽지 않는다 — 건수 · 마지막 기록 시각만. */
+    private Map<String, Object> buildOfficeWorkBatch(AdminMapper mapper) {
+        String tableName = "map.facility_office_work";
+        Map<String, Object> item = baseBatchRow("현장 시설물", tableName, "시설물 내업 기록", "시설물 관리 내업 화면", false);
+        if (!isAccessible(mapper, tableName)) {
+            item.put("status", "UNAVAILABLE");
+            item.put("note", "표 없음 또는 조회 권한 없음");
+            return item;
+        }
+        try {
+            Map<String, Object> stats = mapper.selectOfficeWorkBatchStats();
+            long rows = num(stats.get("row_count"));
+            item.put("row_count", rows);
+            item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
+            item.put("status", rows > 0 ? "OK" : "EMPTY");
+            item.put("note", rows > 0 ? "사용 중 " + String.format("%,d", num(stats.get("active_count"))) + "건" : "기록 0건");
         } catch (Exception e) {
             log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
             item.put("status", "ERROR");
@@ -743,6 +835,8 @@ public class AdminService {
         private long noteCount;
         private long reviewCount;
         private long planCount;
+        private long fileCount;
+        private long listingCount;
         private boolean kakaoLinked;
         private boolean kakaoEnabled;
         private String lastActivityAt;
@@ -766,6 +860,8 @@ public class AdminService {
             map.put("favorite_count", favoriteCount);
             map.put("review_count", reviewCount);
             map.put("plan_count", planCount);
+            map.put("review_file_count", fileCount);
+            map.put("review_listing_count", listingCount);
             map.put("note_count", noteCount);
             map.put("recent_count", recentCount);
             map.put("kakao_linked", kakaoLinked);
