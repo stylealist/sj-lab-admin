@@ -37,4 +37,34 @@ class AiIndexStatusServiceTest {
         assertEquals(1, rows.size());
         assertEquals("OK", rows.get(0).get("status"));
     }
+
+    @Test
+    void compareRowShowsModelState() {
+        Map<String, Object> ready = AiIndexStatusService.compareRow(Map.of(
+                "ready", true, "summaries_today", 12, "last_summary_at", "2026-12-28 09:58:25",
+                "llm", Map.of("ready", true, "reason", "READY", "calls_today", 10, "used_today", 7,
+                        "failed_today", 3, "skipped_today", 0, "avg_ms_today", 14508)));
+        assertEquals("OK", ready.get("status"));
+        assertEquals(12L, ready.get("row_count"));
+        assertEquals("비교 요약 · 언어 모델", ready.get("label"));
+        String note = String.valueOf(ready.get("note"));
+        assertTrue(note.contains("10번 물어 7번 씀"), note);
+        assertTrue(note.contains("검사에 걸려 버림 3"), note);
+        assertTrue(note.contains("14.5초"), note);
+
+        // 모델이 뜨는 중이어도 표 문장은 나가므로 OK
+        Map<String, Object> warming = AiIndexStatusService.compareRow(Map.of(
+                "ready", true, "llm", Map.of("ready", false, "reason", "WARMING_UP")));
+        assertEquals("OK", warming.get("status"));
+        assertTrue(String.valueOf(warming.get("note")).contains("뜨는 중"));
+
+        // 모델이 멈추면 ERROR 로 눈에 띄게
+        Map<String, Object> broken = AiIndexStatusService.compareRow(Map.of(
+                "ready", true, "llm", Map.of("ready", false, "reason", "START_FAILED")));
+        assertEquals("ERROR", broken.get("status"));
+        assertTrue(String.valueOf(broken.get("note")).contains("표 문장만"));
+
+        // 줄 키가 비슷한 단지 줄과 겹치지 않는다
+        assertTrue(!AiIndexStatusService.STATUS_PATH.equals(broken.get("table_name")));
+    }
 }
