@@ -66,6 +66,9 @@ public interface AdminMapper {
 
     Map<String, Object> selectComplexBatchStats(@Param("kind") String kind);
 
+    /** 단지 기본 정보(K-apt) 표 — 전체 · 기본 정보 받은 수 · 실거래 단지와 맞춘 수 · 마지막 갱신(2026-12-28). */
+    Map<String, Object> selectKaptBatchStats();
+
     Map<String, Object> selectOfficeWorkBatchStats();
 
     Map<String, Object> selectMapTableBatchStats(@Param("kind") String kind);

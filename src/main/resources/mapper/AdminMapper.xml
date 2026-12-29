@@ -262,6 +262,15 @@
         </choose>
     </select>
 
+    <!-- 단지 기본 정보(K-apt, 2026-12-28). 1.9만 줄 남짓이라 끝까지 센다. -->
+    <select id="selectKaptBatchStats" resultType="map">
+        select count(*)::bigint as total_rows,
+               count(*) filter (where basis_status = 'OK')::bigint as basis_ok,
+               count(apt_seq)::bigint as matched,
+               to_char(max(coalesce(update_at, reg_date)), 'YYYY-MM-DD HH24:MI:SS') as last_updated_at
+        from estate.apt_kapt
+    </select>
+
     <!-- 내업 기록: 담당자 이름 · 전화 칸은 읽지 않는다. -->
     <select id="selectOfficeWorkBatchStats" resultType="map">
         select count(*)::bigint as row_count,
