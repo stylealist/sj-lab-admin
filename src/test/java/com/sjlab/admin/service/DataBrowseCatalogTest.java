@@ -16,7 +16,6 @@ class DataBrowseCatalogTest {
     void onlyListedTablesCanBeOpened() {
         assertNotNull(DataBrowseCatalog.find("estate.apt_complex"));
         assertNotNull(DataBrowseCatalog.find("estate.offi_complex"));
-        assertNotNull(DataBrowseCatalog.find("estate.apt_kapt"));
         assertNotNull(DataBrowseCatalog.find("map.school"));
         assertNotNull(DataBrowseCatalog.find("map.mart"));
         // 빌라 탭 · 시설물 내업 표(2026-12-24)

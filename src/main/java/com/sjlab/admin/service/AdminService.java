@@ -515,7 +515,7 @@ public class AdminService {
     }
 
     private Map<String, Object> collectBatchStatuses(AdminMapper mapper) {
-        // 표 26개를 차례로 세면 1초가 넘어 조회 일꾼 넷이 나눠 센다(2026-12-22, 2026-12-24 에 17개 → 25개). 순서는 아래 목록 그대로 둔다.
+        // 표 25개를 차례로 세면 1초가 넘어 조회 일꾼 넷이 나눠 센다(2026-12-22, 2026-12-24 에 17개 → 25개). 순서는 아래 목록 그대로 둔다.
         List<Supplier<Map<String, Object>>> tasks = new ArrayList<>();
 
         // 1) 부동산 실거래 (추정 건수 + 최신 월 적재 시각 — 전수 스캔 방지)
@@ -531,8 +531,6 @@ public class AdminService {
         tasks.add(() -> buildComplexBatch(mapper, "apt_complex", "estate.apt_complex", "아파트 단지 · 좌표"));
         tasks.add(() -> buildComplexBatch(mapper, "offi_complex", "estate.offi_complex", "오피스텔 단지 · 좌표"));
         tasks.add(() -> buildEstimatedComplexBatch(mapper, "estate.rh_complex", "연립다세대 단지 · 좌표"));
-        // 단지 기본 정보(K-apt, 2026-12-28). 표가 없으면 "표 없음" 줄로 선다(만들기 전에도 무엇이 남았는지 보이게).
-        tasks.add(() -> buildKaptBatch(mapper));
 
         // 2) 지도 · 주변시설 공공데이터 배치 (map 스키마)
         for (MapTableSpec spec : MAP_TABLES) {
@@ -637,35 +635,6 @@ public class AdminService {
             item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
             item.put("status", total > 0 ? "OK" : "EMPTY");
             item.put("note", String.format("좌표 보유 %,d건 (%.1f%%)", geocoded, ratio));
-        } catch (Exception e) {
-            log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
-            item.put("status", "ERROR");
-            item.put("note", "조회 실패: " + e.getClass().getSimpleName());
-        }
-        return item;
-    }
-
-    /**
-     * 단지 기본 정보(K-apt, 2026-12-28). 1.9만 줄 남짓이라 끝까지 센다. 기본 정보를 받은 수 · 실거래 단지와
-     * 맞춘 수를 함께 적어 "수집은 됐는데 맞추기가 안 됐다" 를 이 줄에서 바로 본다.
-     */
-    private Map<String, Object> buildKaptBatch(AdminMapper mapper) {
-        String tableName = "estate.apt_kapt";
-        Map<String, Object> item = baseBatchRow("부동산", tableName, "아파트 단지 기본 정보(K-apt)", "공동주택 단지 목록 · 기본 정보 API", false);
-        if (!isAccessible(mapper, tableName)) {
-            item.put("status", "UNAVAILABLE");
-            item.put("note", "표 없음 또는 조회 권한 없음");
-            return item;
-        }
-        try {
-            Map<String, Object> stats = mapper.selectKaptBatchStats();
-            long total = num(stats.get("total_rows"));
-            long basis = num(stats.get("basis_ok"));
-            long matched = num(stats.get("matched"));
-            item.put("row_count", total);
-            item.put("last_updated_at", strOrNull(stats.get("last_updated_at")));
-            item.put("status", total > 0 ? "OK" : "EMPTY");
-            item.put("note", String.format("기본 정보 %,d건 · 실거래 단지와 맞춤 %,d건", basis, matched));
         } catch (Exception e) {
             log.warn("배치 조회 실패 {}: {}", tableName, e.getClass().getSimpleName());
             item.put("status", "ERROR");

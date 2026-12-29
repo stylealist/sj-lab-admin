@@ -80,33 +80,6 @@ public final class DataBrowseCatalog {
                         "geocode_status", "좌표 상태",
                         "trade_count", "매매",
                         "rent_count", "전월세")));
-        // 단지 기본 정보(K-apt, 2026-12-28). 원천 응답 JSON(raw_*) · 주소 세부 칸은 읽지 않는다.
-        list.add(new TableSpec(
-                "estate.apt_kapt",
-                "부동산",
-                "아파트 단지 기본 정보(K-apt)",
-                "browse",
-                null,
-                List.of("kapt_name", "kapt_code", "apt_seq", "kapt_addr", "builder"),
-                "kapt_code",
-                false,
-                cols(
-                        "kapt_code", "단지 코드",
-                        "kapt_name", "단지",
-                        "sgg_cd", "시군구",
-                        "kapt_addr", "주소",
-                        "households", "세대수",
-                        "dong_cnt", "동수",
-                        "top_floor", "최고층",
-                        "use_date", "사용승인",
-                        "heat_type", "난방",
-                        "builder", "시공사",
-                        "parking_ground", "주차(지상)",
-                        "parking_under", "주차(지하)",
-                        "basis_status", "기본 정보",
-                        "detail_status", "상세 정보",
-                        "apt_seq", "실거래 단지 키",
-                        "match_method", "맞춘 방법")));
         list.add(trade(
                 "estate.apt_trade",
                 "아파트 매매 실거래",
