@@ -33,6 +33,8 @@ public interface AdminMapper {
 
     List<Map<String, Object>> selectReviewListingByUser();
 
+    List<Map<String, Object>> selectReportShareByUser();
+
     List<Map<String, Object>> selectPlanByUser();
 
     List<Map<String, Object>> selectKakaoByUser();

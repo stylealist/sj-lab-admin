@@ -71,6 +71,16 @@
         group by username
     </select>
 
+    <!-- 임장 보고서 링크 공유(2026-12-30): 열려 있는 링크 수와 열어 본 횟수만. 링크 값(share_token) · 담은 단지(items) · 제목은 읽지 않는다. -->
+    <select id="selectReportShareByUser" resultType="map">
+        select username,
+               count(*)::bigint as cnt,
+               coalesce(sum(view_count), 0)::bigint as views,
+               to_char(max(reg_date), 'YYYY-MM-DD HH24:MI:SS') as last_at
+        from member.estate_report_share
+        where revoked_at is null
+        group by username
+    </select>
     <select id="selectPlanByUser" resultType="map">
         select username,
                count(*)::bigint as cnt,

@@ -290,6 +290,8 @@ public class AdminService {
         // 임장 기록의 사진 · 동영상과 본 매물(2026-12-24). 임장 노트에 생긴 뒤 관리자에서 빠져 있었다.
         boolean fileReady = isAccessible(mapper, "member.estate_review_file");
         boolean listingReady = isAccessible(mapper, "member.estate_review_listing");
+        // 임장 보고서 링크 공유(2026-12-30). 링크 값(share_token)은 읽지 않는다 — 그 값이 곧 보고서를 여는 열쇠다
+        boolean shareReady = isAccessible(mapper, "member.estate_report_share");
 
         Map<String, Boolean> tables = new LinkedHashMap<>();
         tables.put("estate_favorite", favReady);
@@ -300,6 +302,7 @@ public class AdminService {
         tables.put("estate_kakao", kakaoReady);
         tables.put("estate_review_file", fileReady);
         tables.put("estate_review_listing", listingReady);
+        tables.put("estate_report_share", shareReady);
 
         boolean anyReady = favReady || recentReady || noteReady || reviewReady || planReady || kakaoReady;
         if (!anyReady) {
@@ -317,6 +320,8 @@ public class AdminService {
         long kakaoLinkedTotal = 0;
         long fileTotal = 0;
         long listingTotal = 0;
+        long shareTotal = 0;
+        long shareViewTotal = 0;
 
         if (favReady) {
             for (Map<String, Object> row : safeList(() -> mapper.selectFavoriteByUser())) {
@@ -395,6 +400,16 @@ public class AdminService {
                 listingTotal += cnt;
             }
         }
+        if (shareReady) {
+            for (Map<String, Object> row : safeList(() -> mapper.selectReportShareByUser())) {
+                UserActivity user = getOrCreateUser(userMap, str(row.get("username")));
+                long cnt = num(row.get("cnt"));
+                user.shareCount = cnt;
+                user.touch(str(row.get("last_at")));
+                shareTotal += cnt;
+                shareViewTotal += num(row.get("views"));
+            }
+        }
 
         List<Map<String, Object>> users = userMap.values().stream()
                 .sorted(Comparator.comparing((UserActivity u) -> u.lastActivityAt == null ? "" : u.lastActivityAt)
@@ -430,6 +445,8 @@ public class AdminService {
         summary.put("kakao_linked_count", kakaoLinkedTotal);
         summary.put("review_file_count", fileTotal);
         summary.put("review_listing_count", listingTotal);
+        summary.put("report_share_count", shareTotal);
+        summary.put("report_share_view_count", shareViewTotal);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ready", true);
@@ -837,6 +854,7 @@ public class AdminService {
         private long planCount;
         private long fileCount;
         private long listingCount;
+        private long shareCount;
         private boolean kakaoLinked;
         private boolean kakaoEnabled;
         private String lastActivityAt;
@@ -862,6 +880,7 @@ public class AdminService {
             map.put("plan_count", planCount);
             map.put("review_file_count", fileCount);
             map.put("review_listing_count", listingCount);
+            map.put("report_share_count", shareCount);
             map.put("note_count", noteCount);
             map.put("recent_count", recentCount);
             map.put("kakao_linked", kakaoLinked);
